@@ -42,11 +42,23 @@ import type {
 type TabId = "units" | "leases" | "payments" | "lab";
 
 const TABS: Array<{ id: TabId; label: string; icon: typeof BuildingsIcon }> = [
-  { id: "units", label: "Units", icon: BuildingsIcon },
-  { id: "leases", label: "Leases", icon: FileTextIcon },
-  { id: "payments", label: "Payments", icon: CreditCardIcon },
+  { id: "units", label: "Daireler", icon: BuildingsIcon },
+  { id: "leases", label: "Sözleşmeler", icon: FileTextIcon },
+  { id: "payments", label: "Ödemeler", icon: CreditCardIcon },
   { id: "lab", label: "SQL Lab", icon: TerminalWindowIcon },
 ];
+
+const PAYMENT_STATUS_LABELS: Record<Payment["status"], string> = {
+  PAID: "Ödendi",
+  PENDING: "Bekliyor",
+  OVERDUE: "Gecikmiş",
+};
+
+const TIER_LABELS: Record<TenantScoreResult["tier"], string> = {
+  EXCELLENT: "Mükemmel",
+  GOOD: "İyi",
+  WATCH: "Takipte",
+};
 
 export default function App() {
   const [bootDone, setBootDone] = useState(false);
@@ -72,7 +84,6 @@ export default function App() {
   const [editRentValue, setEditRentValue] = useState("");
   const [editingUnitId, setEditingUnitId] = useState<number | null>(null);
 
-  // Add Unit Form
   const [unitForm, setUnitForm] = useState({
     buildingName: "",
     unitCode: "",
@@ -84,7 +95,6 @@ export default function App() {
     ownerId: "1",
   });
 
-  // Add Lease Form
   const [leaseForm, setLeaseForm] = useState({
     apartmentId: "",
     tenantId: "1",
@@ -93,7 +103,6 @@ export default function App() {
     depositMonths: "2",
   });
 
-  // SQL Lab States
   const [viewRows, setViewRows] = useState<ActiveLeaseViewRow[]>([]);
   const [setOpMode, setSetOpMode] = useState<"UNION" | "INTERSECT" | "EXCEPT">("EXCEPT");
   const [setOpRows, setSetOpRows] = useState<Array<{ label: string; detail: string }>>([]);
@@ -118,27 +127,23 @@ export default function App() {
       [
         {
           id: `${Date.now()}`,
-          triggerName: "PG CONSTRAINT",
+          triggerName: "PG KISIT HATASI",
           severity: "error" as const,
           message,
-          timestamp: new Date().toLocaleTimeString("en-GB", { hour12: false }),
+          timestamp: new Date().toLocaleTimeString("tr-TR", { hour12: false }),
         },
         ...prev,
       ].slice(0, 4),
     );
   }, []);
 
-  const reloadAll = useCallback(
-    async (overrideFilters?: { district?: string; min?: string; max?: string }) => {
-      const d = overrideFilters?.district ?? districtFilter;
-      const mn = overrideFilters?.min ?? minRent;
-      const mx = overrideFilters?.max ?? maxRent;
-
+  const fetchAll = useCallback(
+    async (filters: { district: string; min: string; max: string }) => {
       const [aptRes, bootRes, viewRes] = await Promise.all([
         rentdeskApi.listApartments({
-          district: d,
-          minRent: mn ? Number(mn) : undefined,
-          maxRent: mx ? Number(mx) : undefined,
+          district: filters.district,
+          minRent: filters.min ? Number(filters.min) : undefined,
+          maxRent: filters.max ? Number(filters.max) : undefined,
         }),
         rentdeskApi.listBootstrap(),
         rentdeskApi.getActiveLeaseView(),
@@ -154,13 +159,18 @@ export default function App() {
       setPayments(bootRes.data.payments);
       setViewRows(viewRes.data);
     },
-    [districtFilter, maxRent, minRent],
+    [],
+  );
+
+  const reloadCurrent = useCallback(
+    () => fetchAll({ district: districtFilter, min: minRent, max: maxRent }),
+    [districtFilter, fetchAll, maxRent, minRent],
   );
 
   useEffect(() => {
     let mounted = true;
     (async () => {
-      await reloadAll({ district: "ALL", min: "", max: "" });
+      await fetchAll({ district: "ALL", min: "", max: "" });
       const [sRes, hRes, oRes, bRes, tRes] = await Promise.all([
         rentdeskApi.runSetOperator("EXCEPT"),
         rentdeskApi.getDistrictHaving(2),
@@ -180,7 +190,7 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, [reloadAll]);
+  }, [fetchAll]);
 
   const districts = useMemo(
     () => ["ALL", "Kadıköy", "Beşiktaş", "Şişli", "Üsküdar", "Beyoğlu", "Sarıyer", "Ataşehir"],
@@ -222,22 +232,21 @@ export default function App() {
 
   async function handleSearchUnits(e: React.FormEvent) {
     e.preventDefault();
-    await reloadAll();
+    await reloadCurrent();
   }
 
   async function handleResetFilters() {
     setDistrictFilter("ALL");
     setMinRent("");
     setMaxRent("");
-    await reloadAll({ district: "ALL", min: "", max: "" });
+    await fetchAll({ district: "ALL", min: "", max: "" });
   }
 
-  async function handleCreateUnit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleCreateUnit() {
     try {
       const res = await rentdeskApi.createApartment({
         ownerId: Number(unitForm.ownerId),
-        buildingName: unitForm.buildingName.trim() || "New Residence",
+        buildingName: unitForm.buildingName.trim() || "Yeni Rezidans",
         unitCode: unitForm.unitCode.trim() || `RD-${Math.floor(100 + Math.random() * 899)}`,
         district: unitForm.district,
         floor: Number(unitForm.floor),
@@ -250,9 +259,9 @@ export default function App() {
       setShowAddUnit(false);
       setSelectedUnitId(res.data.apartmentId);
       setUnitForm({ ...unitForm, buildingName: "", unitCode: "" });
-      await reloadAll();
+      await reloadCurrent();
     } catch (err) {
-      pushError(err instanceof Error ? err.message : "Failed to insert unit.");
+      pushError(err instanceof Error ? err.message : "Daire eklenemedi.");
     }
   }
 
@@ -261,9 +270,9 @@ export default function App() {
       const res = await rentdeskApi.updateApartmentRent(apartmentId, Number(editRentValue));
       pushNotices(res.notices);
       setEditingUnitId(null);
-      await reloadAll();
+      await reloadCurrent();
     } catch (err) {
-      pushError(err instanceof Error ? err.message : "Failed to update rent.");
+      pushError(err instanceof Error ? err.message : "Kira güncellenemedi.");
     }
   }
 
@@ -271,9 +280,9 @@ export default function App() {
     try {
       const res = await rentdeskApi.deleteApartment(apartmentId);
       pushNotices(res.notices);
-      await reloadAll();
+      await reloadCurrent();
     } catch (err) {
-      pushError(err instanceof Error ? err.message : "Delete restricted.");
+      pushError(err instanceof Error ? err.message : "Silme kısıtı nedeniyle işlem engellendi.");
     }
   }
 
@@ -282,7 +291,7 @@ export default function App() {
     try {
       const aptId = Number(leaseForm.apartmentId || availableUnits[0]?.apartmentId);
       const apt = apartments.find((a) => a.apartmentId === aptId);
-      if (!apt) throw new Error("Select an available unit.");
+      if (!apt) throw new Error("Lütfen müsait bir daire seçin.");
       const res = await rentdeskApi.createLease({
         apartmentId: aptId,
         tenantId: Number(leaseForm.tenantId),
@@ -293,9 +302,9 @@ export default function App() {
       });
       pushNotices(res.notices);
       setShowAddLease(false);
-      await reloadAll();
+      await reloadCurrent();
     } catch (err) {
-      pushError(err instanceof Error ? err.message : "Could not create lease.");
+      pushError(err instanceof Error ? err.message : "Sözleşme oluşturulamadı.");
     }
   }
 
@@ -303,9 +312,9 @@ export default function App() {
     try {
       const res = await rentdeskApi.terminateLease(leaseId);
       pushNotices(res.notices);
-      await reloadAll();
+      await reloadCurrent();
     } catch (err) {
-      pushError(err instanceof Error ? err.message : "Could not terminate lease.");
+      pushError(err instanceof Error ? err.message : "Sözleşme sonlandırılamadı.");
     }
   }
 
@@ -313,9 +322,9 @@ export default function App() {
     try {
       const res = await rentdeskApi.updatePaymentStatus(paymentId, status);
       pushNotices(res.notices);
-      await reloadAll();
+      await reloadCurrent();
     } catch (err) {
-      pushError(err instanceof Error ? err.message : "Payment update failed.");
+      pushError(err instanceof Error ? err.message : "Ödeme durumu güncellenemedi.");
     }
   }
 
@@ -323,6 +332,7 @@ export default function App() {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-[#f3f2ee] px-6 text-[#181816]">
         <LogoTraceLoader
+          ariaLabel="RentDesk yükleniyor"
           isComplete={ready}
           loading={!ready}
           onDone={() => setBootDone(true)}
@@ -330,7 +340,7 @@ export default function App() {
           strokeWidth={3}
         />
         <p className="mt-5 font-mono text-[11px] text-[#68665f] uppercase tracking-[0.2em]">
-          RentDesk · Initializing Console
+          RentDesk · Konsol Başlatılıyor
         </p>
       </div>
     );
@@ -338,12 +348,12 @@ export default function App() {
 
   return (
     <div className="min-h-dvh pb-24 md:pb-14">
-      {/* Top Industrial Header Bar */}
+      {/* Üst Donanım Çubuğu */}
       <header className="sticky top-0 z-30 border-[#dddbd3] border-b bg-[#f3f2ee]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-[11px] border border-[#d4d1c8] bg-white shadow-[inset_0_1px_0_#fff,0_1px_3px_rgb(24_24_22/6%)]">
-              <LogoTraceLoader isComplete loading={false} size={24} strokeWidth={2.5} />
+              <LogoTraceLoader ariaLabel="RentDesk" isComplete loading={false} size={24} strokeWidth={2.5} />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -351,16 +361,16 @@ export default function App() {
                   RentDesk
                 </span>
                 <span className="hidden rounded-md border border-[#dddbd3] bg-white px-1.5 py-0.5 font-mono text-[9px] text-[#68665f] uppercase sm:inline">
-                  Mock · PG Ready
+                  Örnek · PG Hazır
                 </span>
               </div>
               <p className="font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
-                Unit &amp; Lease Control
+                Daire ve Kiracı Yönetimi
               </p>
             </div>
           </div>
 
-          {/* Desktop Tab Switcher */}
+          {/* Masaüstü Sekmeler */}
           <nav className="hidden items-center gap-1 rounded-[12px] border border-[#d5d2c9] bg-[#e9e7e0] p-1 md:flex">
             {TABS.map((t) => {
               const Icon = t.icon;
@@ -390,7 +400,7 @@ export default function App() {
             })}
           </nav>
 
-          {/* Role Switcher (Req #13: admin vs user) */}
+          {/* Rol Değiştirici (Madde #13: admin / user) */}
           <DynamicButton
             icon={
               isAdmin ? (
@@ -403,14 +413,13 @@ export default function App() {
             stateKey={role}
             variant={isAdmin ? "primary" : "secondary"}
           >
-            {isAdmin ? "Admin Mode" : "User Mode"}
+            {isAdmin ? "Yönetici Modu" : "Kullanıcı Modu"}
           </DynamicButton>
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:px-6 sm:pt-8">
-        {/* Live Thermal-Paper Trigger Notice Feed (Req #12) */}
+        {/* Canlı Trigger Bildirim Bandı (Madde #12) */}
         {notices.length > 0 ? (
           <div className="space-y-2">
             {notices.map((n) => (
@@ -436,7 +445,7 @@ export default function App() {
                   </div>
                 </div>
                 <button
-                  aria-label="Dismiss notice"
+                  aria-label="Bildirimi kapat"
                   className="shrink-0 cursor-pointer opacity-60 hover:opacity-100"
                   onClick={() => setNotices((prev) => prev.filter((x) => x.id !== n.id))}
                   type="button"
@@ -448,13 +457,13 @@ export default function App() {
           </div>
         ) : null}
 
-        {/* Minimal Hardware LCD Telemetry Strip */}
+        {/* Minimal LCD Gösterge Paneli */}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
-            { label: "Total Units", value: String(apartments.length).padStart(2, "0"), accent: false },
-            { label: "Available", value: String(availableUnits.length).padStart(2, "0"), accent: false },
-            { label: "Active Leases", value: String(leases.filter((l) => l.isActive).length).padStart(2, "0"), accent: false },
-            { label: "Overdue Alerts", value: String(overduePayments.length).padStart(2, "0"), accent: overduePayments.length > 0 },
+            { label: "Toplam Daire", value: String(apartments.length).padStart(2, "0"), accent: false },
+            { label: "Müsait", value: String(availableUnits.length).padStart(2, "0"), accent: false },
+            { label: "Aktif Sözleşme", value: String(leases.filter((l) => l.isActive).length).padStart(2, "0"), accent: false },
+            { label: "Geciken Ödeme", value: String(overduePayments.length).padStart(2, "0"), accent: overduePayments.length > 0 },
           ].map((stat) => (
             <div className="hardware-panel rounded-[16px] p-4 sm:p-5" key={stat.label}>
               <p className="font-mono text-[10px] text-[#68665f] uppercase tracking-[0.14em]">
@@ -480,10 +489,9 @@ export default function App() {
           ))}
         </section>
 
-        {/* ================= UNITS TAB ================= */}
+        {/* ================= DAİRELER SEKMESİ ================= */}
         {activeTab === "units" ? (
           <section className="space-y-6">
-            {/* Search & Filter Console (Req #5 + #7 INDEX) */}
             <form
               className="hardware-panel rounded-[18px] p-4 sm:p-6"
               onSubmit={handleSearchUnits}
@@ -491,7 +499,7 @@ export default function App() {
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-semibold text-base tracking-[-0.02em]">
-                    Directory &amp; Index Search
+                    Daire Dizini ve İndeksli Arama
                   </h2>
                   <p className="mt-0.5 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
                     {searchMeta}
@@ -504,7 +512,7 @@ export default function App() {
                     variant="accent"
                   >
                     <PlusIcon size={14} weight="bold" />
-                    Add Unit
+                    Daire Ekle
                   </TactileButton>
                 ) : null}
               </div>
@@ -512,7 +520,7 @@ export default function App() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <label className="block">
                   <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                    District
+                    İlçe
                   </span>
                   <select
                     className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-[#faf9f6] px-3 text-sm outline-none focus:border-[#181816]"
@@ -521,7 +529,7 @@ export default function App() {
                   >
                     {districts.map((d) => (
                       <option key={d} value={d}>
-                        {d === "ALL" ? "All Districts" : d}
+                        {d === "ALL" ? "Tüm İlçeler" : d}
                       </option>
                     ))}
                   </select>
@@ -529,7 +537,7 @@ export default function App() {
 
                 <label className="block">
                   <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                    Min Rent (₺)
+                    Min Kira (₺)
                   </span>
                   <input
                     className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-[#faf9f6] px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
@@ -543,7 +551,7 @@ export default function App() {
 
                 <label className="block">
                   <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                    Max Rent (₺)
+                    Maks Kira (₺)
                   </span>
                   <input
                     className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-[#faf9f6] px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
@@ -558,10 +566,10 @@ export default function App() {
                 <div className="flex items-end gap-2">
                   <TactileButton className="flex-1" size="sm" type="submit" variant="dark">
                     <MagnifyingGlassIcon size={14} weight="bold" />
-                    Search
+                    Ara
                   </TactileButton>
                   <TactileButton
-                    aria-label="Reset filters"
+                    aria-label="Filtreleri sıfırla"
                     onClick={handleResetFilters}
                     size="sm"
                     variant="surface"
@@ -571,19 +579,19 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Inline Insert Form (Req #4 INSERT) */}
+              {/* Satır içi Ekleme Formu (Madde #4 INSERT) */}
               {showAddUnit && isAdmin ? (
                 <div className="mt-5 grid grid-cols-1 gap-3 border-[#e7e4dc] border-t pt-5 sm:grid-cols-4">
                   <input
                     className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
                     onChange={(e) => setUnitForm({ ...unitForm, buildingName: e.target.value })}
-                    placeholder="Building name"
+                    placeholder="Bina adı"
                     value={unitForm.buildingName}
                   />
                   <input
                     className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
                     onChange={(e) => setUnitForm({ ...unitForm, unitCode: e.target.value })}
-                    placeholder="Unit code (e.g. MD-302)"
+                    placeholder="Daire kodu (örn. MD-302)"
                     value={unitForm.unitCode}
                   />
                   <select
@@ -602,7 +610,7 @@ export default function App() {
                   <input
                     className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
                     onChange={(e) => setUnitForm({ ...unitForm, monthlyRent: e.target.value })}
-                    placeholder="Rent ₺ (try -5 for CHECK)"
+                    placeholder="Kira ₺ (CHECK için -5 dene)"
                     type="number"
                     value={unitForm.monthlyRent}
                   />
@@ -613,37 +621,36 @@ export default function App() {
                   >
                     {owners.map((o) => (
                       <option key={o.ownerId} value={o.ownerId}>
-                        Owner: {o.fullName}
+                        Ev Sahibi: {o.fullName}
                       </option>
                     ))}
                   </select>
                   <input
                     className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
                     onChange={(e) => setUnitForm({ ...unitForm, rooms: e.target.value })}
-                    placeholder="Rooms"
+                    placeholder="Oda sayısı"
                     type="number"
                     value={unitForm.rooms}
                   />
                   <input
                     className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
                     onChange={(e) => setUnitForm({ ...unitForm, areaSqm: e.target.value })}
-                    placeholder="Area m²"
+                    placeholder="Alan (m²)"
                     type="number"
                     value={unitForm.areaSqm}
                   />
                   <TactileButton onClick={handleCreateUnit} size="sm" variant="accent">
                     <CheckIcon size={14} weight="bold" />
-                    Save Unit
+                    Daireyi Kaydet
                   </TactileButton>
                 </div>
               ) : null}
             </form>
 
-            {/* Split Workspace: Scrollable Inventory + Realistic Iridescent Keycard */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               <div className="lg:col-span-5">
                 <p className="mb-2.5 px-1 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.14em]">
-                  Units ({apartments.length}) — tap to inspect
+                  Daireler ({apartments.length}) — incelemek için dokunun
                 </p>
                 <ScrollFadeList
                   getKey={(a) => String(a.apartmentId)}
@@ -677,7 +684,7 @@ export default function App() {
                             </span>
                           </div>
                           <p className="mt-0.5 pl-4 text-[#68665f] text-xs">
-                            {a.buildingName} · {a.rooms}R · {a.areaSqm} m²
+                            {a.buildingName} · {a.rooms} oda · {a.areaSqm} m²
                           </p>
                         </div>
                         <span className="shrink-0 font-mono font-medium text-xs tabular-nums">
@@ -691,7 +698,7 @@ export default function App() {
 
               <div className="space-y-4 lg:col-span-7">
                 <p className="px-1 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.14em]">
-                  Physical Unit Keycard
+                  Fiziksel Daire Kartı
                 </p>
                 {selectedUnit ? (
                   <>
@@ -701,7 +708,6 @@ export default function App() {
                       tenantName={selectedTenantName}
                     />
 
-                    {/* Admin Controls: UPDATE & HoldToConfirm DELETE (Req #3 & #4) */}
                     {isAdmin ? (
                       <div className="hardware-panel flex flex-col gap-3 rounded-[16px] p-4 sm:flex-row sm:items-center sm:justify-between">
                         {editingUnitId === selectedUnit.apartmentId ? (
@@ -717,14 +723,14 @@ export default function App() {
                               size="sm"
                               variant="dark"
                             >
-                              Save
+                              Kaydet
                             </TactileButton>
                             <TactileButton
                               onClick={() => setEditingUnitId(null)}
                               size="sm"
                               variant="surface"
                             >
-                              Cancel
+                              İptal
                             </TactileButton>
                           </div>
                         ) : (
@@ -737,7 +743,7 @@ export default function App() {
                             variant="surface"
                           >
                             <PencilSimpleIcon size={14} weight="bold" />
-                            Update Rent
+                            Kirayı Güncelle
                           </TactileButton>
                         )}
 
@@ -746,12 +752,12 @@ export default function App() {
                           onConfirm={() => handleDeleteUnit(selectedUnit.apartmentId)}
                         >
                           <TrashIcon size={14} weight="bold" />
-                          Hold to delete
+                          Silmek için basılı tut
                         </HoldToConfirmButton>
                       </div>
                     ) : (
                       <div className="hardware-recess rounded-[12px] px-4 py-3 font-mono text-[11px] text-[#68665f]">
-                        Read-only in User Mode. Switch to Admin Mode to insert, update, or delete units.
+                        Kullanıcı modunda salt okunur. Ekleme, güncelleme ve silme için Yönetici Moduna geçin.
                       </div>
                     )}
                   </>
@@ -761,14 +767,14 @@ export default function App() {
           </section>
         ) : null}
 
-        {/* ================= LEASES TAB ================= */}
+        {/* ================= SÖZLEŞMELER SEKMESİ ================= */}
         {activeTab === "leases" ? (
           <section className="space-y-6">
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-semibold text-base tracking-[-0.02em]">
-                    Lease Contracts
+                    Kira Sözleşmeleri
                   </h2>
                   <p className="mt-0.5 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
                     SEQUENCE nextval(&apos;seq_lease_code&apos;) · TRIGGER trg_lease_apartment_status
@@ -782,7 +788,7 @@ export default function App() {
                     variant="accent"
                   >
                     <PlusIcon size={14} weight="bold" />
-                    New Lease
+                    Yeni Sözleşme
                   </TactileButton>
                 ) : null}
               </div>
@@ -822,7 +828,7 @@ export default function App() {
                       value={leaseForm.startDate}
                     />
                     <TactileButton size="sm" type="submit" variant="dark">
-                      Issue
+                      Oluştur
                     </TactileButton>
                   </div>
                 </form>
@@ -832,12 +838,12 @@ export default function App() {
                 <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                   <thead>
                     <tr className="border-[#e7e4dc] border-b font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
-                      <th className="py-2.5 pr-3">Code</th>
-                      <th className="py-2.5 pr-3">Unit</th>
-                      <th className="py-2.5 pr-3">Tenant</th>
-                      <th className="py-2.5 pr-3">Term</th>
-                      <th className="py-2.5 pr-3 text-right">Rent</th>
-                      <th className="py-2.5 text-right">State</th>
+                      <th className="py-2.5 pr-3">Kod</th>
+                      <th className="py-2.5 pr-3">Daire</th>
+                      <th className="py-2.5 pr-3">Kiracı</th>
+                      <th className="py-2.5 pr-3">Süre</th>
+                      <th className="py-2.5 pr-3 text-right">Kira</th>
+                      <th className="py-2.5 text-right">Durum</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#f0eee8]">
@@ -866,7 +872,7 @@ export default function App() {
                                 size="sm"
                                 variant="surface"
                               >
-                                Close Lease
+                                Sonlandır
                               </TactileButton>
                             ) : (
                               <span
@@ -877,7 +883,7 @@ export default function App() {
                                     : "bg-[#f1efe9] text-[#68665f]",
                                 )}
                               >
-                                {l.isActive ? "Active" : "Closed"}
+                                {l.isActive ? "Aktif" : "Kapandı"}
                               </span>
                             )}
                           </td>
@@ -891,21 +897,21 @@ export default function App() {
           </section>
         ) : null}
 
-        {/* ================= PAYMENTS TAB ================= */}
+        {/* ================= ÖDEMELER SEKMESİ ================= */}
         {activeTab === "payments" ? (
           <section className="hardware-panel rounded-[18px] p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-semibold text-base tracking-[-0.02em]">
-                  Rent Payment Ledger
+                  Kira Ödeme Defteri
                 </h2>
                 <p className="mt-0.5 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                  TRIGGER trg_payment_overdue_alert fires when marked OVERDUE
+                  Gecikti işaretlendiğinde TRIGGER trg_payment_overdue_alert çalışır
                 </p>
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#faeae8] px-3 py-1 font-mono text-[11px] text-[#9e221b]">
                 <WarningCircleIcon size={14} weight="fill" />
-                {overduePayments.length} Overdue
+                {overduePayments.length} Gecikmiş
               </span>
             </div>
 
@@ -931,12 +937,12 @@ export default function App() {
                             p.status === "OVERDUE" && "bg-[#faeae8] text-[#9e221b]",
                           )}
                         >
-                          {p.status}
+                          {PAYMENT_STATUS_LABELS[p.status]}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-[#68665f]">
-                        {tenant?.fullName ?? "-"} · Due {p.dueDate}
-                        {p.paidDate ? ` · Paid ${p.paidDate}` : ""}
+                        {tenant?.fullName ?? "-"} · Vade {p.dueDate}
+                        {p.paidDate ? ` · Ödeme ${p.paidDate}` : ""}
                       </p>
                     </div>
 
@@ -952,7 +958,7 @@ export default function App() {
                               size="sm"
                               variant="dark"
                             >
-                              Mark Paid
+                              Ödendi İşaretle
                             </TactileButton>
                           ) : null}
                           {p.status !== "OVERDUE" ? (
@@ -961,7 +967,7 @@ export default function App() {
                               size="sm"
                               variant="surface"
                             >
-                              Flag Overdue
+                              Gecikti İşaretle
                             </TactileButton>
                           ) : null}
                         </>
@@ -974,15 +980,15 @@ export default function App() {
           </section>
         ) : null}
 
-        {/* ================= SQL LAB TAB (Reqs #6, #9, #10, #11) ================= */}
+        {/* ================= SQL LAB SEKMESİ (Madde #6, #9, #10, #11) ================= */}
         {activeTab === "lab" ? (
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Req #6: VIEW */}
+            {/* Madde #6: VIEW */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6 lg:col-span-2">
               <div className="mb-3 flex items-center justify-between">
                 <div>
                   <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
-                    Req #6 · SQL VIEW
+                    Madde #6 · SQL VIEW
                   </span>
                   <h3 className="font-semibold text-base">v_active_lease_overview</h3>
                 </div>
@@ -992,12 +998,12 @@ export default function App() {
                 <table className="w-full min-w-[560px] text-left text-xs">
                   <thead>
                     <tr className="border-[#e7e4dc] border-b font-mono text-[10px] text-[#68665f] uppercase">
-                      <th className="py-2 pr-3">Lease</th>
-                      <th className="py-2 pr-3">Unit</th>
-                      <th className="py-2 pr-3">District</th>
-                      <th className="py-2 pr-3">Tenant</th>
-                      <th className="py-2 pr-3 text-right">Rent</th>
-                      <th className="py-2 text-right">Overdue</th>
+                      <th className="py-2 pr-3">Sözleşme</th>
+                      <th className="py-2 pr-3">Daire</th>
+                      <th className="py-2 pr-3">İlçe</th>
+                      <th className="py-2 pr-3">Kiracı</th>
+                      <th className="py-2 pr-3 text-right">Kira</th>
+                      <th className="py-2 text-right">Gecikmiş</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#f0eee8] font-mono tabular-nums">
@@ -1018,10 +1024,10 @@ export default function App() {
               </div>
             </div>
 
-            {/* Req #9: UNION / INTERSECT / EXCEPT */}
+            {/* Madde #9: UNION / INTERSECT / EXCEPT */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
-                Req #9 · Set Operators
+                Madde #9 · Küme Operatörleri
               </span>
               <div className="mt-2 flex gap-2">
                 {(["UNION", "INTERSECT", "EXCEPT"] as const).map((m) => (
@@ -1054,10 +1060,10 @@ export default function App() {
               </div>
             </div>
 
-            {/* Req #10: Aggregate + HAVING */}
+            {/* Madde #10: Aggregate + HAVING */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
-                Req #10 · Aggregate + HAVING
+                Madde #10 · Aggregate + HAVING
               </span>
               <div className="mt-2 flex items-center gap-3">
                 <label className="font-mono text-xs text-[#68665f]">
@@ -1078,7 +1084,7 @@ export default function App() {
                   size="sm"
                   variant="dark"
                 >
-                  Run
+                  Çalıştır
                 </TactileButton>
               </div>
               <div className="mt-4 space-y-2">
@@ -1088,17 +1094,17 @@ export default function App() {
                     key={r.district}
                   >
                     <span className="font-sans font-medium">{r.district}</span>
-                    <span>{r.unitCount} units</span>
-                    <span>avg ₺{r.avgRent.toLocaleString("tr-TR")}</span>
+                    <span>{r.unitCount} daire</span>
+                    <span>ort. ₺{r.avgRent.toLocaleString("tr-TR")}</span>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Req #11 Fn 1: RECORD + CURSOR */}
+            {/* Madde #11 Fonksiyon 1: RECORD + CURSOR */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6 lg:col-span-2">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
-                Req #11 · Function 1 (RECORD + CURSOR)
+                Madde #11 · Fonksiyon 1 (RECORD + CURSOR)
               </span>
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <span className="font-semibold text-sm">fn_calculate_overdue_summary</span>
@@ -1108,7 +1114,7 @@ export default function App() {
                   type="number"
                   value={lateFeeRate}
                 />
-                <span className="font-mono text-xs text-[#68665f]">% late fee</span>
+                <span className="font-mono text-xs text-[#68665f]">% gecikme faizi</span>
                 <TactileButton
                   onClick={async () => {
                     const res = await rentdeskApi.fnOverdueSummary(lateFeeRate);
@@ -1118,7 +1124,7 @@ export default function App() {
                   size="sm"
                   variant="accent"
                 >
-                  Execute Cursor
+                  Cursor Çalıştır
                 </TactileButton>
               </div>
               <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -1126,12 +1132,12 @@ export default function App() {
                   <div className="hardware-recess rounded-[12px] p-3.5" key={r.unitCode}>
                     <p className="font-semibold text-sm">{r.tenantName}</p>
                     <p className="font-mono text-[11px] text-[#68665f]">
-                      {r.unitCode} · {r.overduePayments} overdue
+                      {r.unitCode} · {r.overduePayments} gecikmiş
                     </p>
                     <p className="mt-2 font-mono font-semibold text-sm tabular-nums">
                       ₺{r.totalOwed.toLocaleString("tr-TR")}
                       <span className="ml-2 text-[#c43028] text-xs">
-                        +₺{r.lateFee.toLocaleString("tr-TR")} fee
+                        +₺{r.lateFee.toLocaleString("tr-TR")} faiz
                       </span>
                     </p>
                   </div>
@@ -1139,10 +1145,10 @@ export default function App() {
               </div>
             </div>
 
-            {/* Req #11 Fn 2: Budget Search */}
+            {/* Madde #11 Fonksiyon 2: Bütçe Araması */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
-                Req #11 · Function 2
+                Madde #11 · Fonksiyon 2
               </span>
               <h3 className="mt-1 font-semibold text-sm">fn_search_apartments_by_budget</h3>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -1153,7 +1159,7 @@ export default function App() {
                 >
                   {districts.map((d) => (
                     <option key={d} value={d}>
-                      {d}
+                      {d === "ALL" ? "Tümü" : d}
                     </option>
                   ))}
                 </select>
@@ -1171,7 +1177,7 @@ export default function App() {
                   size="sm"
                   variant="dark"
                 >
-                  Query
+                  Sorgula
                 </TactileButton>
               </div>
               <div className="mt-3 space-y-1.5">
@@ -1191,10 +1197,10 @@ export default function App() {
               </div>
             </div>
 
-            {/* Req #11 Fn 3: Tenant Score */}
+            {/* Madde #11 Fonksiyon 3: Kiracı Güven Skoru */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
-                Req #11 · Function 3
+                Madde #11 · Fonksiyon 3
               </span>
               <h3 className="mt-1 font-semibold text-sm">fn_tenant_payment_score</h3>
               <div className="mt-3 flex gap-2">
@@ -1217,7 +1223,7 @@ export default function App() {
                   size="sm"
                   variant="dark"
                 >
-                  Score
+                  Hesapla
                 </TactileButton>
               </div>
               {scoreResult ? (
@@ -1225,7 +1231,7 @@ export default function App() {
                   <div>
                     <p className="font-semibold text-sm">{scoreResult.tenantName}</p>
                     <p className="font-mono text-[11px] text-[#68665f]">
-                      {scoreResult.paidCount} paid · {scoreResult.overdueCount} overdue
+                      {scoreResult.paidCount} ödendi · {scoreResult.overdueCount} gecikmiş
                     </p>
                   </div>
                   <div className="text-right">
@@ -1233,7 +1239,7 @@ export default function App() {
                       {scoreResult.score}
                     </p>
                     <p className="font-mono text-[10px] text-[#eb4f17] uppercase">
-                      {scoreResult.tier}
+                      {TIER_LABELS[scoreResult.tier]}
                     </p>
                   </div>
                 </div>
@@ -1243,7 +1249,7 @@ export default function App() {
         ) : null}
       </main>
 
-      {/* Mobile Bottom Tactile Navigation Dock */}
+      {/* Mobil Alt Donanım Navigasyon Çubuğu */}
       <nav className="fixed right-0 bottom-0 left-0 z-30 border-[#d4d1c8] border-t bg-[#f3f2ee]/94 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
         <div className="mx-auto grid max-w-md grid-cols-4 gap-1.5">
           {TABS.map((t) => {

@@ -28,7 +28,7 @@ type HoldToConfirmButtonProps = Omit<
 type HoldStatus = "confirmed" | "holding" | "idle";
 
 export function HoldToConfirmButton({
-  children = "Hold to delete",
+  children = "Silmek için basılı tut",
   className,
   confirmedContent,
   disabled,
@@ -214,7 +214,7 @@ export function HoldToConfirmButton({
           {confirmedContent ?? (
             <>
               <CheckIcon aria-hidden="true" size={14} weight="bold" />
-              Confirmed
+              Onaylandı
             </>
           )}
         </span>

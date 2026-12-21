@@ -2,6 +2,12 @@ import { IridescentFoil } from "@/components/IridescentFoil";
 import { Stamp } from "@/components/Stamp";
 import type { Apartment, Lease } from "@/types/rentdesk";
 
+const STATUS_LABELS: Record<Apartment["status"], string> = {
+  AVAILABLE: "Müsait",
+  OCCUPIED: "Dolu",
+  MAINTENANCE: "Bakımda",
+};
+
 export function KeycardObject({
   apartment,
   activeLease,
@@ -24,7 +30,7 @@ export function KeycardObject({
         <div className="flex items-start justify-between">
           <div>
             <p className="font-mono text-[10px] text-[#68665f] uppercase tracking-[0.14em]">
-              Keycard · {apartment.buildingName}
+              Daire Kartı · {apartment.buildingName}
             </p>
             <h3 className="mt-1 font-semibold text-xl tracking-[-0.03em]">
               {apartment.unitCode}
@@ -38,12 +44,11 @@ export function KeycardObject({
                 boxShadow: `0 0 0 3px ${statusColor}25`,
               }}
             />
-            {apartment.status}
+            {STATUS_LABELS[apartment.status]}
           </span>
         </div>
 
         <div className="my-5 flex items-center gap-4">
-          {/* Realistic brushed brass smart-chip contact pad */}
           <svg
             aria-hidden="true"
             className="h-9 w-12 shrink-0 rounded-[6px] border border-[#b09a63] shadow-[inset_0_1px_0_rgb(255_255_255/65%)]"
@@ -71,24 +76,24 @@ export function KeycardObject({
             </p>
             <p className="mt-0.5 font-mono font-semibold text-2xl tabular-nums tracking-[-0.03em]">
               ₺{apartment.monthlyRent.toLocaleString("tr-TR")}
-              <span className="ml-1 font-normal text-xs text-[#68665f]">/mo</span>
+              <span className="ml-1 font-normal text-xs text-[#68665f]">/ay</span>
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-black/8 border-t pt-3 font-mono text-[11px] text-[#55534d]">
-          <span>{apartment.rooms} rooms</span>
-          <span>Floor {apartment.floor}</span>
+          <span>{apartment.rooms} oda</span>
+          <span>{apartment.floor}. kat</span>
           <span>{apartment.areaSqm} m²</span>
           <span className="truncate">
-            {tenantName ? `Holder: ${tenantName}` : "Holder: Unassigned"}
+            {tenantName ? `Kiracı: ${tenantName}` : "Kiracı: Atanmamış"}
           </span>
         </div>
       </IridescentFoil>
 
       {activeLease ? (
         <Stamp
-          aria-label={`Lease stamp ${activeLease.leaseCode}`}
+          aria-label={`Sözleşme mührü ${activeLease.leaseCode}`}
           className="mx-auto w-44 shrink-0 sm:mx-0"
           horizontalPerforations={10}
           paper="#faf8f2"
@@ -96,7 +101,7 @@ export function KeycardObject({
         >
           <div className="flex h-full flex-col justify-between border border-dashed border-[#c9c4b8] p-2.5 text-center">
             <p className="font-mono text-[9px] text-[#68665f] uppercase tracking-[0.14em]">
-              Registered Lease
+              Kayıtlı Sözleşme
             </p>
             <div className="my-2">
               <p className="font-mono font-semibold text-[#eb4f17] text-[11px]">
@@ -105,13 +110,13 @@ export function KeycardObject({
               <p className="mt-1 font-mono text-[10px] text-[#181816] tabular-nums">
                 {activeLease.startDate}
               </p>
-              <p className="font-mono text-[10px] text-[#68665f]">to</p>
+              <p className="font-mono text-[10px] text-[#68665f]">→</p>
               <p className="font-mono text-[10px] text-[#181816] tabular-nums">
                 {activeLease.endDate}
               </p>
             </div>
             <p className="font-mono text-[9px] text-[#24844f] uppercase tracking-[0.12em]">
-              ● Active Seal
+              ● Aktif Mühür
             </p>
           </div>
         </Stamp>

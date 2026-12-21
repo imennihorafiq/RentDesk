@@ -77,7 +77,7 @@ export function ScrollFadeList<TItem>({
       <div className={scrollClassName} ref={scrollRef}>
         {items.length === 0 ? (
           <div className="p-8 text-center text-[#68665f] text-sm">
-            {emptyState ?? "No records found."}
+            {emptyState ?? "Kayıt bulunamadı."}
           </div>
         ) : (
           <ul className="divide-y divide-[#efede7] p-1.5">
