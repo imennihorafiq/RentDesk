@@ -1,7 +1,7 @@
 import { IridescentFoil } from "@/components/IridescentFoil";
 import { Stamp } from "@/components/Stamp";
 import type { Apartment, Lease } from "@/types/rentdesk";
-
+import { MapPinIcon } from "@phosphor-icons/react";
 const STATUS_LABELS: Record<Apartment["status"], string> = {
   AVAILABLE: "Müsait",
   OCCUPIED: "Dolu",
@@ -80,7 +80,10 @@ export function KeycardObject({
             </p>
           </div>
         </div>
-
+        <p className="mb-3 flex items-start gap-1.5 font-mono text-[10.5px] text-[#4e4c46] leading-snug">
+          <MapPinIcon className="mt-0.5 shrink-0 text-[#eb4f17]" size={13} weight="fill" />
+          <span>{apartment.fullAddress || `${apartment.district}/İstanbul`}</span>
+        </p>
         <div className="flex flex-wrap items-center justify-between gap-2 border-black/8 border-t pt-3 font-mono text-[11px] text-[#55534d]">
           <span>{apartment.rooms} oda</span>
           <span>{apartment.floor}. kat</span>

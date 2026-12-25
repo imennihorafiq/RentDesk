@@ -34,6 +34,7 @@ CREATE TABLE apartments (
   building_name VARCHAR(100) NOT NULL,
   unit_code VARCHAR(20) UNIQUE NOT NULL,
   district VARCHAR(50) NOT NULL,
+  full_address TEXT NOT NULL DEFAULT 'Adres belirtilmedi',
   floor INT NOT NULL,
   rooms INT NOT NULL,
   area_sqm INT NOT NULL,
@@ -180,43 +181,38 @@ END;
 $$;
 
 -- Function 2: Search apartments by district and max monthly budget
-CREATE OR REPLACE FUNCTION fn_search_apartments_by_budget(
-  p_district VARCHAR,
-  p_max_budget NUMERIC
-)
-RETURNS TABLE (
-  apartment_id INT,
-  owner_id INT,
-  building_name VARCHAR,
-  unit_code VARCHAR,
-  district VARCHAR,
-  floor INT,
-  rooms INT,
-  area_sqm INT,
-  monthly_rent NUMERIC,
-  status VARCHAR
-)
-LANGUAGE plpgsql
-AS $$
-BEGIN
-  RETURN QUERY
-  SELECT
-    a.apartment_id,
-    a.owner_id,
-    a.building_name,
-    a.unit_code,
-    a.district,
-    a.floor,
-    a.rooms,
-    a.area_sqm,
-    a.monthly_rent,
-    a.status
-  FROM apartments a
-  WHERE a.monthly_rent <= p_max_budget
-    AND (p_district = 'ALL' OR a.district = p_district)
-  ORDER BY a.monthly_rent ASC;
-END;
-$$;
+DROP FUNCTION IF EXISTS fn_search_apartments_by_budget(VARCHAR, NUMERIC);
+  CREATE OR REPLACE FUNCTION fn_search_apartments_by_budget(
+    p_district VARCHAR,
+    p_max_budget NUMERIC
+  )
+  RETURNS TABLE (
+    apartment_id INT,
+    owner_id INT,
+    building_name VARCHAR,
+    unit_code VARCHAR,
+    district VARCHAR,
+    full_address TEXT,
+    floor INT,
+    rooms INT,
+    area_sqm INT,
+    monthly_rent NUMERIC,
+    status VARCHAR
+  )
+  LANGUAGE plpgsql
+  AS $$
+  BEGIN
+    RETURN QUERY
+    SELECT
+      a.apartment_id, a.owner_id, a.building_name, a.unit_code,
+      a.district, a.full_address, a.floor, a.rooms, a.area_sqm,
+      a.monthly_rent, a.status
+    FROM apartments a
+    WHERE a.monthly_rent <= p_max_budget
+      AND (p_district = 'ALL' OR a.district = p_district)
+    ORDER BY a.monthly_rent ASC;
+  END;
+  $$;
 
 -- Function 3: Tenant reliability score (0–100) + tier
 CREATE OR REPLACE FUNCTION fn_tenant_payment_score(p_tenant_id INT)

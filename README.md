@@ -1,78 +1,81 @@
-# [Project Name] — Veritabanı Lab 2627
+# RentDesk — Kiralık Daire ve Kiracı Yönetim Sistemi
 
-A full-stack PostgreSQL web application built with **React**, **Node.js (Express)**, and **raw SQL** for the Database Lab 2627 course project.
+**Veritabanı Lab 2627** dönem projesi kapsamında **PostgreSQL + Express.js + React (Vite + TypeScript + Tailwind v4)** ile geliştirilmiş, mobil uyumlu ve rol tabanlı kiralık daire yönetim uygulaması.
 
-## Tech Stack
-- **Database:** PostgreSQL
-- **Backend:** Node.js, Express, `pg` (node-postgres)
-- **Frontend:** React (Vite), Tailwind CSS
+## Özellikler
+- **Daire Yönetimi:** Tam adres, oda, kat, m², kira ve **Müsait / Dolu / Bakımda** durum geçişi, indeksli ilçe/kira filtreleme ve etkileşimli **Kat × Alan × Oda** mimari diyagramı.
+- **Sözleşme Yönetimi:** PostgreSQL `SEQUENCE` ile otomatik sözleşme kodu (`RD-2026-0013`…), başlangıç/bitiş tarihi, depozito hesaplaması ve `TRIGGER` ile otomatik daire durumu + ilk ödeme oluşturma.
+- **Ödeme & Uyarı Defteri:** Geciken ödeme işaretleme, canlı `RAISE NOTICE` bildirimi ve `payment_alerts` kalıcı kayıt tablosu.
+- **Kişi Yönetimi:** Ev sahibi (`owners`) ve kiracı (`tenants`) ekleme/silme (`ON DELETE RESTRICT` korumalı).
+- **SQL Lab:** `VIEW`, `UNION / INTERSECT / EXCEPT`, `GROUP BY ... HAVING` ve `RECORD + CURSOR` dahil 3 SQL fonksiyonu.
+- **Kimlik Doğrulama:** `app_users` tablosu üzerinden `bcryptjs` + JWT ile `admin` ve `user` rol tabanlı erişim kontrolü.
 
-## Project Requirements Checklist
-| # | Requirement | Implemented With |
-|---|-------------|------------------|
-| 1 | ≥ 4 tables, ≥ 10 rows each | `database/schema.sql` & `database/seed.sql` |
-| 2 | Primary Key & Foreign Key constraints | All related tables |
-| 3 | Delete & number (`CHECK`) constraints | `ON DELETE RESTRICT/CASCADE` & `CHECK (...)` |
-| 4 | UI `INSERT`, `UPDATE`, `DELETE` | Management pages |
-| 5 | Parameterized query from UI | Filter / Search panel |
-| 6 | At least 1 `VIEW` | Dashboard / Summary page |
-| 7 | `INDEX`-backed search | Indexed search bar (`EXPLAIN` ready) |
-| 8 | At least 1 `SEQUENCE` | Auto-generated column on `INSERT` |
-| 9 | `UNION` / `INTERSECT` / `EXCEPT` | Reports page |
-| 10 | Aggregate functions + `HAVING` | Analytics / Reports page |
-| 11 | 3 SQL Functions (1 with `RECORD` + `CURSOR`) | Interactive Functions panel |
-| 12 | 2 Triggers with UI notification messages | `RAISE NOTICE` captured & displayed via toast |
-| 13 | ≥ 2 user roles (`admin`, `user`) | Role-based login & protected routes |
+## Proje Gereksinimleri Kontrol Listesi (13/13)
+| # | Gereksinim | RentDesk Karşılığı |
+|---|-----------|--------------------|
+| 1 | En az 4 tablo, her tabloda ≥ 10 kayıt | 7 tablo (`owners`: 10, `apartments`: 12, `tenants`: 10, `leases`: 10, `payments`: 14, `payment_alerts`: 10, `app_users`: 10) |
+| 2 | Primary Key ve Foreign Key | Tüm ilişkili tablolarda tanımlı |
+| 3 | Silme ve sayı (`CHECK`) kısıtı | `ON DELETE RESTRICT` / `CASCADE` ve `CHECK` kısıtları |
+| 4 | Arayüzden `INSERT`, `UPDATE`, `DELETE` | Daire, kişi, sözleşme ve ödeme ekranları |
+| 5 | Parametreli sorgu | İlçe + min/maks kira arama paneli |
+| 6 | En az 1 `VIEW` | `v_active_lease_overview` |
+| 7 | `INDEX` üzerinden arama | `idx_apartments_district_rent` |
+| 8 | En az 1 `SEQUENCE` | `seq_lease_code` |
+| 9 | `UNION` / `INTERSECT` / `EXCEPT` | SQL Lab küme operatörleri |
+| 10 | Aggregate + `HAVING` | İlçe bazlı ortalama/toplam kira analizi |
+| 11 | 3 SQL fonksiyonu (`RECORD` + `CURSOR` dahil) | `fn_calculate_overdue_summary`, `fn_search_apartments_by_budget`, `fn_tenant_payment_score` |
+| 12 | 2 Trigger + arayüz bildirimi | `trg_lease_apartment_status`, `trg_payment_overdue_alert` (`RAISE NOTICE` + `payment_alerts`) |
+| 13 | En az 2 kullanıcı rolü | `admin` / `user` (`app_users` + JWT) |
 
-## Getting Started
-
-### Prerequisites
-- [Node.js](https://nodejs.org/) (v18+)
-- [PostgreSQL](https://www.postgresql.org/) (v14+)
-
-### 1. Database Setup
-Create a PostgreSQL database and run the schema and seed scripts:
-
-```bash
-createdb project_db
-psql -d project_db -f database/schema.sql
-psql -d project_db -f database/seed.sql
+## Klasör Yapısı
+```text
+RentDesk/
+├── database/
+│   ├── schema.sql      # Tablolar, kısıtlar, sequence, index, view, fonksiyonlar, triggerlar
+│   └── seed.sql        # Her tabloda en az 10 örnek kayıt
+├── backend/            # Express + pg REST API (RAISE NOTICE yakalayıcı + JWT auth)
+└── rentdesk-ui/        # React + Vite + TypeScript + Tailwind v4 arayüzü
 ```
 
-### 2. Backend Setup
+## Kurulum ve Çalıştırma
+
+### 1. Veritabanı (PostgreSQL)
+`rentdesk` adlı boş bir veritabanı oluşturun ve `database/schema.sql` ile `database/seed.sql` dosyalarını çalıştırın:
+```bash
+createdb -U postgres rentdesk
+psql -U postgres -d rentdesk -f database/schema.sql
+psql -U postgres -d rentdesk -f database/seed.sql
+```
+
+### 2. Backend (`backend/`)
 ```bash
 cd backend
 npm install
-cp .env.example .env   # Update DB credentials and JWT secret
-npm run dev
+copy .env.example .env   # DB_PASSWORD ve JWT_SECRET değerlerini doldurun
+npm run init-users       # app_users şifrelerini bcrypt ile hashler
+npm run dev              # http://localhost:4000
 ```
 
-### 3. Frontend Setup
+### 3. Frontend (`rentdesk-ui/`)
 ```bash
-cd frontend
+cd rentdesk-ui
 npm install
-npm run dev
+npm run dev              # http://localhost:5173
 ```
 
-Open the local URL printed by Vite (usually `http://localhost:5173`).
+## Demo Hesapları
+| Rol | Kullanıcı Adı | Şifre | Yetki |
+|-----|--------------|-------|-------|
+| `admin` | `admin` | `admin123` | Tüm CRUD, sözleşme, ödeme ve durum değişiklikleri |
+| `user` | `user` | `user123` | Salt okunur görüntüleme, arama ve SQL Lab sorguları |
 
-## Demo Accounts
-| Role | Username | Password | Permissions |
-|------|----------|----------|-------------|
-| `admin` | `admin` | `admin123` | Full CRUD, reports, SQL functions, trigger actions |
-| `user` | `user` | `user123` | View, search, and standard user operations |
-
-> **Note:** Default passwords are for local lab demonstration only.
-
-## Project Structure
-```text
-├── database/       # .sql schema, triggers, functions, views, seed data
-├── backend/        # Express REST API connecting to PostgreSQL
-├── frontend/       # React web interface
-└── docs/           # ER diagram and report assets
+## İndeks Doğrulama (`EXPLAIN`)
+```sql
+SET enable_seqscan = off;
+EXPLAIN SELECT * FROM apartments
+WHERE district = 'Kadıköy' AND monthly_rent BETWEEN 25000 AND 55000;
 ```
 
-## Course Submission Files
-- Source code (`backend/`, `frontend/`)
-- PostgreSQL script (`database/schema.sql`, `database/seed.sql`)
-- PDF Project Report (ER diagram, table screenshots, SQL code blocks)
+## Teslim Bilgileri
+- **Son Teslim Tarihi:** 03.01.2027 Pazar 21:00
+- **Sunum:** 4–5 Ocak 2027 (Zoom, 15 dk)

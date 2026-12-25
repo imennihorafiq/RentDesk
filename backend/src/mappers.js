@@ -11,6 +11,7 @@ export const mapApartment = (r) => ({
   buildingName: r.building_name,
   unitCode: r.unit_code,
   district: r.district,
+  fullAddress: r.full_address ?? "",
   floor: Number(r.floor),
   rooms: Number(r.rooms),
   areaSqm: Number(r.area_sqm),
@@ -45,6 +46,13 @@ export const mapPayment = (r) => ({
   paidDate: r.paid_date ?? null,
   amount: Number(r.amount),
   status: r.status,
+});
+
+export const mapAlert = (r) => ({
+  alertId: Number(r.alert_id),
+  paymentId: Number(r.payment_id),
+  message: r.message,
+  createdAt: r.created_at,
 });
 
 export const mapActiveLeaseView = (r) => ({

@@ -11,6 +11,8 @@ import type {
   Tenant,
   TenantScoreResult,
   UserRole,
+  ApartmentStatus,
+  PaymentAlert,
 } from "@/types/rentdesk";
 
 export const API_BASE_URL =
@@ -112,11 +114,44 @@ export const rentdeskApi = {
     });
   },
 
-  async updateApartmentRent(apartmentId: number, monthlyRent: number) {
+  async updateApartment(
+    apartmentId: number,
+    patch: { monthlyRent?: number; status?: ApartmentStatus; fullAddress?: string },
+  ) {
     return fetchJson<Apartment>(`/apartments/${apartmentId}`, {
       method: "PATCH",
-      body: JSON.stringify({ monthlyRent }),
+      body: JSON.stringify(patch),
     });
+  },
+
+  async createOwner(input: Omit<Owner, "ownerId">) {
+    return fetchJson<Owner>("/owners", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async deleteOwner(ownerId: number) {
+    return fetchJson<{ deletedId: number }>(`/owners/${ownerId}`, {
+      method: "DELETE",
+    });
+  },
+
+  async createTenant(input: Omit<Tenant, "tenantId">) {
+    return fetchJson<Tenant>("/tenants", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
+
+  async deleteTenant(tenantId: number) {
+    return fetchJson<{ deletedId: number }>(`/tenants/${tenantId}`, {
+      method: "DELETE",
+    });
+  },
+
+  async getAlerts() {
+    return fetchJson<PaymentAlert[]>("/alerts");
   },
 
   async deleteApartment(apartmentId: number) {

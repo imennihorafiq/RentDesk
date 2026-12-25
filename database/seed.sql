@@ -18,20 +18,20 @@ INSERT INTO owners (owner_id, full_name, email, phone) VALUES
   (10, 'Hakan Aksoy', 'hakan@rentdesk.test', '+90 532 101 1110');
 
 INSERT INTO apartments
-  (apartment_id, owner_id, building_name, unit_code, district, floor, rooms, area_sqm, monthly_rent, status)
+  (apartment_id, owner_id, building_name, unit_code, district, full_address, floor, rooms, area_sqm, monthly_rent, status)
 VALUES
-  (1, 1, 'Moda Terrace', 'MD-101', 'Kadıköy', 2, 3, 105, 38000, 'OCCUPIED'),
-  (2, 1, 'Moda Terrace', 'MD-204', 'Kadıköy', 4, 2, 82, 29500, 'AVAILABLE'),
-  (3, 2, 'Akaretler Block', 'AK-03', 'Beşiktaş', 1, 2, 78, 44000, 'OCCUPIED'),
-  (4, 3, 'Ihlamur Court', 'IH-12', 'Beşiktaş', 5, 4, 140, 62000, 'AVAILABLE'),
-  (5, 4, 'Nişantaşı House', 'NS-07', 'Şişli', 3, 3, 118, 51000, 'OCCUPIED'),
-  (6, 5, 'Bomonti Loft', 'BM-09', 'Şişli', 8, 1, 58, 26500, 'OCCUPIED'),
-  (7, 6, 'Çengelköy Pine', 'CK-02', 'Üsküdar', 1, 3, 110, 32000, 'OCCUPIED'),
-  (8, 7, 'Kuzguncuk Row', 'KZ-05', 'Üsküdar', 2, 2, 74, 27000, 'MAINTENANCE'),
-  (9, 8, 'Cihangir Studio', 'CH-14', 'Beyoğlu', 4, 2, 70, 35500, 'OCCUPIED'),
-  (10, 9, 'Suadiye Park', 'SD-08', 'Kadıköy', 6, 4, 150, 54000, 'OCCUPIED'),
-  (11, 10, 'Tarabya Residence', 'TB-11', 'Sarıyer', 3, 3, 126, 59000, 'AVAILABLE'),
-  (12, 2, 'Ataşehir Line', 'AT-22', 'Ataşehir', 10, 2, 88, 31000, 'OCCUPIED');
+  (1, 1, 'Moda Terrace', 'MD-101', 'Kadıköy', 'Caferağa Mah. Moda Cad. No:42 D:1, Kadıköy/İstanbul', 2, 3, 105, 38000, 'OCCUPIED'),
+  (2, 1, 'Moda Terrace', 'MD-204', 'Kadıköy', 'Caferağa Mah. Moda Cad. No:42 D:4, Kadıköy/İstanbul', 4, 2, 82, 29500, 'AVAILABLE'),
+  (3, 2, 'Akaretler Block', 'AK-03', 'Beşiktaş', 'Sinanpaşa Mah. Şair Nedim Cad. No:18 D:3, Beşiktaş/İstanbul', 1, 2, 78, 44000, 'OCCUPIED'),
+  (4, 3, 'Ihlamur Court', 'IH-12', 'Beşiktaş', 'Türkali Mah. Ihlamurdere Cad. No:84 D:12, Beşiktaş/İstanbul', 5, 4, 140, 62000, 'AVAILABLE'),
+  (5, 4, 'Nişantaşı House', 'NS-07', 'Şişli', 'Teşvikiye Mah. Vali Konağı Cad. No:61 D:7, Şişli/İstanbul', 3, 3, 118, 51000, 'OCCUPIED'),
+  (6, 5, 'Bomonti Loft', 'BM-09', 'Şişli', 'Cumhuriyet Mah. Silahşör Cad. No:30 D:9, Şişli/İstanbul', 8, 1, 58, 26500, 'OCCUPIED'),
+  (7, 6, 'Çengelköy Pine', 'CK-02', 'Üsküdar', 'Çengelköy Mah. Kuleli Cad. No:15 D:2, Üsküdar/İstanbul', 1, 3, 110, 32000, 'OCCUPIED'),
+  (8, 7, 'Kuzguncuk Row', 'KZ-05', 'Üsküdar', 'Kuzguncuk Mah. İcadiye Cad. No:27 D:5, Üsküdar/İstanbul', 2, 2, 74, 27000, 'MAINTENANCE'),
+  (9, 8, 'Cihangir Studio', 'CH-14', 'Beyoğlu', 'Kılıçali Paşa Mah. Sıraselviler Cad. No:95 D:14, Beyoğlu/İstanbul', 4, 2, 70, 35500, 'OCCUPIED'),
+  (10, 9, 'Suadiye Park', 'SD-08', 'Kadıköy', 'Suadiye Mah. Bağdat Cad. No:312 D:8, Kadıköy/İstanbul', 6, 4, 150, 54000, 'OCCUPIED'),
+  (11, 10, 'Tarabya Residence', 'TB-11', 'Sarıyer', 'Tarabya Mah. Haydar Aliyev Cad. No:108 D:11, Sarıyer/İstanbul', 3, 3, 126, 59000, 'AVAILABLE'),
+  (12, 2, 'Ataşehir Line', 'AT-22', 'Ataşehir', 'Atatürk Mah. Ataşehir Bulvarı No:54 D:22, Ataşehir/İstanbul', 10, 2, 88, 31000, 'OCCUPIED');
 
 INSERT INTO tenants (tenant_id, full_name, email, phone, national_id_mask) VALUES
   (1, 'Selin Karahan', 'selin@mail.test', '+90 541 200 1001', '••• ••• 4812'),
@@ -56,10 +56,8 @@ VALUES
   (6, 'RD-2026-0006', 9, 6, '2026-05-01', '2027-04-30', 35500, 71000, TRUE),
   (7, 'RD-2026-0007', 10, 7, '2026-05-15', '2027-05-14', 54000, 108000, TRUE),
   (8, 'RD-2026-0008', 12, 8, '2026-06-01', '2027-05-31', 31000, 62000, TRUE),
-  (9, 'RD-2025-0009', 2, 9, '2025-01-01', '2025-12-31', 24000, 48000, FALSE),
   (10, 'RD-2025-0010', 4, 10, '2025-02-01', '2026-01-31', 52000, 104000, FALSE),
-  (11, 'RD-2025-0011', 8, 9, '2025-06-01', '2026-05-31', 22500, 45000, FALSE),
-  (12, 'RD-2025-0012', 11, 10, '2025-07-01', '2026-06-30', 49500, 99000, FALSE);
+  (11, 'RD-2025-0011', 8, 9, '2025-06-01', '2026-05-31', 22500, 45000, FALSE);
 
 INSERT INTO payments (payment_id, lease_id, due_date, paid_date, amount, status) VALUES
   (1, 1, '2026-11-01', '2026-10-30', 38000, 'PAID'),

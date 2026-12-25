@@ -100,3 +100,9 @@ export interface TenantScoreResult {
   score: number;
   tier: "EXCELLENT" | "GOOD" | "WATCH";
 }
+export interface PaymentAlert {
+  alertId: number;
+  paymentId: number;
+  message: string;
+  createdAt: string;
+}

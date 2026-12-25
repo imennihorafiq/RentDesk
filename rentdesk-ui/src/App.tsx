@@ -13,6 +13,7 @@ import {
   TerminalWindowIcon,
   TrashIcon,
   UserIcon,
+  UsersIcon,
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
@@ -20,33 +21,42 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DynamicButton } from "@/components/DynamicButton";
 import { HoldToConfirmButton } from "@/components/HoldToConfirmButton";
 import { KeycardObject } from "@/components/KeycardObject";
+import { LoginModal } from "@/components/LoginModal";
 import { LogoTraceLoader } from "@/components/LogoTraceLoader";
+import { PropertyDiagram } from "@/components/PropertyDiagram";
 import { ScrollFadeList } from "@/components/ScrollFadeList";
 import { TactileButton } from "@/components/TactileButton";
-import { PropertyDiagram } from "@/components/PropertyDiagram";
 import { cn } from "@/helpers/classname-helper";
+import { type AuthUser, getStoredToken, rentdeskApi } from "@/services/rentdeskApi";
 import type {
   ActiveLeaseViewRow,
   Apartment,
+  ApartmentStatus,
   DistrictHavingRow,
   Lease,
   OverdueSummaryRow,
   Owner,
   Payment,
+  PaymentAlert,
   Tenant,
   TenantScoreResult,
   TriggerNotice,
 } from "@/types/rentdesk";
-import { LoginModal } from "@/components/LoginModal";
-import { type AuthUser, getStoredToken, rentdeskApi } from "@/services/rentdeskApi";
 
-type TabId = "units" | "leases" | "payments" | "lab";
+type TabId = "units" | "leases" | "payments" | "people" | "lab";
 
-const TABS: Array<{ id: TabId; label: string; icon: typeof BuildingsIcon }> = [
-  { id: "units", label: "Daireler", icon: BuildingsIcon },
-  { id: "leases", label: "Sözleşmeler", icon: FileTextIcon },
-  { id: "payments", label: "Ödemeler", icon: CreditCardIcon },
-  { id: "lab", label: "SQL Lab", icon: TerminalWindowIcon },
+const TABS: Array<{ id: TabId; label: string; shortLabel: string; icon: typeof BuildingsIcon }> = [
+  { id: "units", label: "Daireler", shortLabel: "Daire", icon: BuildingsIcon },
+  { id: "leases", label: "Sözleşmeler", shortLabel: "Sözl.", icon: FileTextIcon },
+  { id: "payments", label: "Ödemeler", shortLabel: "Ödeme", icon: CreditCardIcon },
+  { id: "people", label: "Kişiler", shortLabel: "Kişi", icon: UsersIcon },
+  { id: "lab", label: "SQL Lab", shortLabel: "SQL", icon: TerminalWindowIcon },
+];
+
+const APARTMENT_STATUS_OPTIONS: Array<{ value: ApartmentStatus; label: string; dot: string }> = [
+  { value: "AVAILABLE", label: "Müsait", dot: "bg-[#eb4f17]" },
+  { value: "OCCUPIED", label: "Dolu", dot: "bg-[#24844f]" },
+  { value: "MAINTENANCE", label: "Bakımda", dot: "bg-[#c07410]" },
 ];
 
 const PAYMENT_STATUS_LABELS: Record<Payment["status"], string> = {
@@ -67,6 +77,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [showLogin, setShowLogin] = useState(false);
   const role = currentUser?.role ?? "user";
+  const isAdmin = role === "admin";
   const [activeTab, setActiveTab] = useState<TabId>("units");
 
   const [apartments, setApartments] = useState<Apartment[]>([]);
@@ -74,6 +85,7 @@ export default function App() {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [leases, setLeases] = useState<Lease[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [alerts, setAlerts] = useState<PaymentAlert[]>([]);
 
   const [selectedUnitId, setSelectedUnitId] = useState<number>(1);
   const [districtFilter, setDistrictFilter] = useState("ALL");
@@ -85,12 +97,14 @@ export default function App() {
   const [showAddUnit, setShowAddUnit] = useState(false);
   const [showAddLease, setShowAddLease] = useState(false);
   const [editRentValue, setEditRentValue] = useState("");
+  const [editAddressValue, setEditAddressValue] = useState("");
   const [editingUnitId, setEditingUnitId] = useState<number | null>(null);
 
   const [unitForm, setUnitForm] = useState({
     buildingName: "",
     unitCode: "",
     district: "Kadıköy",
+    fullAddress: "",
     floor: "2",
     rooms: "2",
     areaSqm: "85",
@@ -101,11 +115,21 @@ export default function App() {
   const [leaseForm, setLeaseForm] = useState({
     apartmentId: "",
     tenantId: "1",
-    startDate: "2026-12-21",
-    endDate: "2027-12-20",
+    startDate: "2026-12-25",
+    endDate: "2027-12-24",
     depositMonths: "2",
   });
 
+  // Owners & Tenants Forms
+  const [ownerForm, setOwnerForm] = useState({ fullName: "", email: "", phone: "" });
+  const [tenantForm, setTenantForm] = useState({
+    fullName: "",
+    email: "",
+    phone: "",
+    nationalIdMask: "••• ••• 0000",
+  });
+
+  // SQL Lab States
   const [viewRows, setViewRows] = useState<ActiveLeaseViewRow[]>([]);
   const [setOpMode, setSetOpMode] = useState<"UNION" | "INTERSECT" | "EXCEPT">("EXCEPT");
   const [setOpRows, setSetOpRows] = useState<Array<{ label: string; detail: string }>>([]);
@@ -142,7 +166,7 @@ export default function App() {
 
   const fetchAll = useCallback(
     async (filters: { district: string; min: string; max: string }) => {
-      const [aptRes, bootRes, viewRes] = await Promise.all([
+      const [aptRes, bootRes, viewRes, alertRes] = await Promise.all([
         rentdeskApi.listApartments({
           district: filters.district,
           minRent: filters.min ? Number(filters.min) : undefined,
@@ -150,6 +174,7 @@ export default function App() {
         }),
         rentdeskApi.listBootstrap(),
         rentdeskApi.getActiveLeaseView(),
+        rentdeskApi.getAlerts(),
       ]);
 
       setApartments(aptRes.data);
@@ -161,6 +186,7 @@ export default function App() {
       setLeases(bootRes.data.leases);
       setPayments(bootRes.data.payments);
       setViewRows(viewRes.data);
+      setAlerts(alertRes.data);
     },
     [],
   );
@@ -225,6 +251,14 @@ export default function App() {
     [apartments, selectedUnitId],
   );
 
+  const selectedUnitLeaseCount = useMemo(
+    () =>
+      selectedUnit
+        ? leases.filter((l) => l.apartmentId === selectedUnit.apartmentId).length
+        : 0,
+    [leases, selectedUnit],
+  );
+
   const selectedLease = useMemo(
     () =>
       selectedUnit
@@ -251,7 +285,10 @@ export default function App() {
     [apartments],
   );
 
-  const isAdmin = role === "admin";
+  const selectedLeasePreviewApt = useMemo(() => {
+    const id = Number(leaseForm.apartmentId || availableUnits[0]?.apartmentId);
+    return apartments.find((a) => a.apartmentId === id) ?? null;
+  }, [apartments, availableUnits, leaseForm.apartmentId]);
 
   async function handleSearchUnits(e: React.FormEvent) {
     e.preventDefault();
@@ -268,10 +305,11 @@ export default function App() {
   async function handleCreateUnit() {
     try {
       const res = await rentdeskApi.createApartment({
-        ownerId: Number(unitForm.ownerId),
+        ownerId: Number(unitForm.ownerId || owners[0]?.ownerId || 1),
         buildingName: unitForm.buildingName.trim() || "Yeni Rezidans",
         unitCode: unitForm.unitCode.trim() || `RD-${Math.floor(100 + Math.random() * 899)}`,
         district: unitForm.district,
+        fullAddress: unitForm.fullAddress.trim() || `${unitForm.district}/İstanbul`,
         floor: Number(unitForm.floor),
         rooms: Number(unitForm.rooms),
         areaSqm: Number(unitForm.areaSqm),
@@ -281,21 +319,44 @@ export default function App() {
       pushNotices(res.notices);
       setShowAddUnit(false);
       setSelectedUnitId(res.data.apartmentId);
-      setUnitForm({ ...unitForm, buildingName: "", unitCode: "" });
+      setUnitForm({
+        buildingName: "",
+        unitCode: "",
+        district: "Kadıköy",
+        fullAddress: "",
+        floor: "2",
+        rooms: "2",
+        areaSqm: "85",
+        monthlyRent: "34000",
+        ownerId: owners[0] ? String(owners[0].ownerId) : "1",
+      });
       await reloadCurrent();
     } catch (err) {
       pushError(err instanceof Error ? err.message : "Daire eklenemedi.");
     }
   }
 
-  async function handleSaveRent(apartmentId: number) {
+  async function handleSaveUnitEdit(apartmentId: number) {
     try {
-      const res = await rentdeskApi.updateApartmentRent(apartmentId, Number(editRentValue));
+      const res = await rentdeskApi.updateApartment(apartmentId, {
+        monthlyRent: Number(editRentValue),
+        fullAddress: editAddressValue.trim(),
+      });
       pushNotices(res.notices);
       setEditingUnitId(null);
       await reloadCurrent();
     } catch (err) {
-      pushError(err instanceof Error ? err.message : "Kira güncellenemedi.");
+      pushError(err instanceof Error ? err.message : "Daire güncellenemedi.");
+    }
+  }
+
+  async function handleStatusChange(apartmentId: number, status: ApartmentStatus) {
+    try {
+      const res = await rentdeskApi.updateApartment(apartmentId, { status });
+      pushNotices(res.notices);
+      await reloadCurrent();
+    } catch (err) {
+      pushError(err instanceof Error ? err.message : "Durum değiştirilemedi.");
     }
   }
 
@@ -315,13 +376,14 @@ export default function App() {
       const aptId = Number(leaseForm.apartmentId || availableUnits[0]?.apartmentId);
       const apt = apartments.find((a) => a.apartmentId === aptId);
       if (!apt) throw new Error("Lütfen müsait bir daire seçin.");
+      const months = Math.max(0, Number(leaseForm.depositMonths));
       const res = await rentdeskApi.createLease({
         apartmentId: aptId,
-        tenantId: Number(leaseForm.tenantId),
+        tenantId: Number(leaseForm.tenantId || tenants[0]?.tenantId),
         startDate: leaseForm.startDate,
         endDate: leaseForm.endDate,
         monthlyRent: apt.monthlyRent,
-        depositAmount: apt.monthlyRent * Number(leaseForm.depositMonths),
+        depositAmount: apt.monthlyRent * months,
       });
       pushNotices(res.notices);
       setShowAddLease(false);
@@ -351,6 +413,50 @@ export default function App() {
     }
   }
 
+  async function handleCreateOwner(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const res = await rentdeskApi.createOwner(ownerForm);
+      pushNotices(res.notices);
+      setOwnerForm({ fullName: "", email: "", phone: "" });
+      await reloadCurrent();
+    } catch (err) {
+      pushError(err instanceof Error ? err.message : "Ev sahibi eklenemedi.");
+    }
+  }
+
+  async function handleDeleteOwner(ownerId: number) {
+    try {
+      const res = await rentdeskApi.deleteOwner(ownerId);
+      pushNotices(res.notices);
+      await reloadCurrent();
+    } catch (err) {
+      pushError(err instanceof Error ? err.message : "Ev sahibi silinemedi.");
+    }
+  }
+
+  async function handleCreateTenant(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const res = await rentdeskApi.createTenant(tenantForm);
+      pushNotices(res.notices);
+      setTenantForm({ fullName: "", email: "", phone: "", nationalIdMask: "••• ••• 0000" });
+      await reloadCurrent();
+    } catch (err) {
+      pushError(err instanceof Error ? err.message : "Kiracı eklenemedi.");
+    }
+  }
+
+  async function handleDeleteTenant(tenantId: number) {
+    try {
+      const res = await rentdeskApi.deleteTenant(tenantId);
+      pushNotices(res.notices);
+      await reloadCurrent();
+    } catch (err) {
+      pushError(err instanceof Error ? err.message : "Kiracı silinemedi.");
+    }
+  }
+
   if (!bootDone) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-[#f3f2ee] px-6 text-[#181816]">
@@ -371,7 +477,6 @@ export default function App() {
 
   return (
     <div className="min-h-dvh pb-24 md:pb-14">
-      {/* Üst Donanım Çubuğu */}
       <header className="sticky top-0 z-30 border-[#dddbd3] border-b bg-[#f3f2ee]/92 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
@@ -380,11 +485,9 @@ export default function App() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-[15px] tracking-[-0.025em]">
-                  RentDesk
-                </span>
+                <span className="font-semibold text-[15px] tracking-[-0.025em]">RentDesk</span>
                 <span className="hidden rounded-md border border-[#dddbd3] bg-white px-1.5 py-0.5 font-mono text-[9px] text-[#68665f] uppercase sm:inline">
-                  PostgreSQL Canlı!
+                  PostgreSQL Canlı
                 </span>
               </div>
               <p className="font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
@@ -393,7 +496,6 @@ export default function App() {
             </div>
           </div>
 
-          {/* Masaüstü Sekmeler */}
           <nav className="hidden items-center gap-1 rounded-[12px] border border-[#d5d2c9] bg-[#e9e7e0] p-1 md:flex">
             {TABS.map((t) => {
               const Icon = t.icon;
@@ -423,7 +525,6 @@ export default function App() {
             })}
           </nav>
 
-          {/* Rol Değiştirici (Madde #13: admin / user) */}
           <DynamicButton
             icon={
               isAdmin ? (
@@ -449,7 +550,6 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-6 px-4 pt-6 sm:px-6 sm:pt-8">
-        {/* Canlı Trigger Bildirim Bandı (Madde #12) */}
         {notices.length > 0 ? (
           <div className="space-y-2">
             {notices.map((n) => (
@@ -487,7 +587,6 @@ export default function App() {
           </div>
         ) : null}
 
-        {/* Minimal LCD Gösterge Paneli */}
         <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {[
             { label: "Toplam Daire", value: String(apartments.length).padStart(2, "0"), accent: false },
@@ -519,7 +618,7 @@ export default function App() {
           ))}
         </section>
 
-        {/* ================= DAİRELER SEKMESİ ================= */}
+        {/* ================= DAİRELER ================= */}
         {activeTab === "units" ? (
           <section className="space-y-6">
             <form
@@ -609,46 +708,40 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Satır içi Ekleme Formu (Madde #4 INSERT) */}
               {showAddUnit && isAdmin ? (
                 <div className="mt-5 border-[#e7e4dc] border-t pt-5">
-                  <div className="mb-3 flex items-center justify-between">
-                    <p className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.14em]">
-                      Yeni Daire Kaydı (INSERT)
-                    </p>
-                  </div>
-
+                  <p className="mb-3 font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.14em]">
+                    Yeni Daire Kaydı (INSERT)
+                  </p>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                     <label className="block">
                       <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
                         Bina Adı
                       </span>
                       <input
-                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm outline-none focus:border-[#181816]"
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
                         onChange={(e) => setUnitForm({ ...unitForm, buildingName: e.target.value })}
                         placeholder="örn. Moda Terrace"
                         value={unitForm.buildingName}
                       />
                     </label>
-
                     <label className="block">
                       <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
                         Daire Kodu
                       </span>
                       <input
-                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm outline-none focus:border-[#181816]"
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
                         onChange={(e) => setUnitForm({ ...unitForm, unitCode: e.target.value })}
                         placeholder="örn. MD-302"
                         value={unitForm.unitCode}
                       />
                     </label>
-
                     <label className="block">
                       <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
                         İlçe
                       </span>
                       <select
-                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm outline-none focus:border-[#181816]"
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
                         onChange={(e) => setUnitForm({ ...unitForm, district: e.target.value })}
                         value={unitForm.district}
                       >
@@ -661,26 +754,35 @@ export default function App() {
                           ))}
                       </select>
                     </label>
-
                     <label className="block">
                       <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
                         Aylık Kira (₺)
                       </span>
                       <input
-                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
                         onChange={(e) => setUnitForm({ ...unitForm, monthlyRent: e.target.value })}
                         placeholder="CHECK için -5 dene"
                         type="number"
                         value={unitForm.monthlyRent}
                       />
                     </label>
-
+                    <label className="block sm:col-span-2">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        Tam Adres
+                      </span>
+                      <input
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
+                        onChange={(e) => setUnitForm({ ...unitForm, fullAddress: e.target.value })}
+                        placeholder="Mahalle, Cadde, No, Daire..."
+                        value={unitForm.fullAddress}
+                      />
+                    </label>
                     <label className="block">
                       <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
                         Ev Sahibi
                       </span>
                       <select
-                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm outline-none focus:border-[#181816]"
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
                         onChange={(e) => setUnitForm({ ...unitForm, ownerId: e.target.value })}
                         value={unitForm.ownerId}
                       >
@@ -691,69 +793,47 @@ export default function App() {
                         ))}
                       </select>
                     </label>
-
-                    <label className="block">
-                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                        Kat
-                      </span>
-                      <input
-                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
-                        onChange={(e) => setUnitForm({ ...unitForm, floor: e.target.value })}
-                        placeholder="örn. 3"
-                        type="number"
-                        value={unitForm.floor}
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                        Oda Sayısı
-                      </span>
-                      <input
-                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
-                        onChange={(e) => setUnitForm({ ...unitForm, rooms: e.target.value })}
-                        placeholder="örn. 2"
-                        type="number"
-                        value={unitForm.rooms}
-                      />
-                    </label>
-
-                    <label className="block">
-                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                        Alan (m²)
-                      </span>
-                      <input
-                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
-                        onChange={(e) => setUnitForm({ ...unitForm, areaSqm: e.target.value })}
-                        placeholder="örn. 85"
-                        type="number"
-                        value={unitForm.areaSqm}
-                      />
-                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="block">
+                        <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                          Kat
+                        </span>
+                        <input
+                          className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-2 font-mono text-sm"
+                          onChange={(e) => setUnitForm({ ...unitForm, floor: e.target.value })}
+                          type="number"
+                          value={unitForm.floor}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                          Oda
+                        </span>
+                        <input
+                          className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-2 font-mono text-sm"
+                          onChange={(e) => setUnitForm({ ...unitForm, rooms: e.target.value })}
+                          type="number"
+                          value={unitForm.rooms}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                          m²
+                        </span>
+                        <input
+                          className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-2 font-mono text-sm"
+                          onChange={(e) => setUnitForm({ ...unitForm, areaSqm: e.target.value })}
+                          type="number"
+                          value={unitForm.areaSqm}
+                        />
+                      </label>
+                    </div>
                   </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-                    <TactileButton
-                      onClick={() => {
-                        setShowAddUnit(false);
-                        setUnitForm({
-                          buildingName: "",
-                          unitCode: "",
-                          district: "Kadıköy",
-                          floor: "2",
-                          rooms: "2",
-                          areaSqm: "85",
-                          monthlyRent: "34000",
-                          ownerId: owners[0] ? String(owners[0].ownerId) : "1",
-                        });
-                      }}
-                      size="sm"
-                      variant="surface"
-                    >
+                  <div className="mt-4 flex justify-end gap-2">
+                    <TactileButton onClick={() => setShowAddUnit(false)} size="sm" variant="surface">
                       <XIcon size={14} weight="bold" />
                       İptal
                     </TactileButton>
-
                     <TactileButton onClick={handleCreateUnit} size="sm" variant="accent">
                       <CheckIcon size={14} weight="bold" />
                       Daireyi Kaydet
@@ -795,11 +875,9 @@ export default function App() {
                               )}
                             />
                             <span className="font-semibold text-sm">{a.unitCode}</span>
-                            <span className="truncate text-[#68665f] text-xs">
-                              {a.district}
-                            </span>
+                            <span className="truncate text-[#68665f] text-xs">{a.district}</span>
                           </div>
-                          <p className="mt-0.5 pl-4 text-[#68665f] text-xs">
+                          <p className="mt-0.5 truncate pl-4 text-[#68665f] text-xs">
                             {a.buildingName} · {a.rooms} oda · {a.areaSqm} m²
                           </p>
                         </div>
@@ -825,62 +903,118 @@ export default function App() {
                     />
 
                     {isAdmin ? (
-                      <div className="hardware-panel flex flex-col gap-3 rounded-[16px] p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="hardware-panel space-y-4 rounded-[16px] p-4">
+                        {/* Durum Değiştirici: Müsait / Dolu / Bakımda */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-[#efede7] border-b pb-3">
+                          <span className="font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
+                            Daire Durumu
+                          </span>
+                          <div className="flex items-center gap-1 rounded-[10px] border border-[#d5d2c9] bg-[#e9e7e0] p-1">
+                            {APARTMENT_STATUS_OPTIONS.map((opt) => {
+                              const active = selectedUnit.status === opt.value;
+                              return (
+                                <button
+                                  className={cn(
+                                    "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-2.5 font-medium text-xs transition-all",
+                                    active
+                                      ? "bg-white text-[#181816] shadow-xs"
+                                      : "text-[#68665f] hover:text-[#181816]",
+                                  )}
+                                  key={opt.value}
+                                  onClick={() => handleStatusChange(selectedUnit.apartmentId, opt.value)}
+                                  type="button"
+                                >
+                                  <span className={cn("size-1.5 rounded-full", opt.dot)} />
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
                         {editingUnitId === selectedUnit.apartmentId ? (
-                          <div className="flex flex-1 items-center gap-2">
-                            <input
-                              className="h-10 w-36 rounded-[10px] border border-[#d4d1c8] px-3 font-mono text-sm tabular-nums"
-                              onChange={(e) => setEditRentValue(e.target.value)}
-                              type="number"
-                              value={editRentValue}
-                            />
+                          <div className="space-y-3">
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                              <label className="block">
+                                <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                                  Aylık Kira (₺)
+                                </span>
+                                <input
+                                  className="h-10 w-full rounded-[10px] border border-[#d4d1c8] px-3 font-mono text-sm tabular-nums"
+                                  onChange={(e) => setEditRentValue(e.target.value)}
+                                  type="number"
+                                  value={editRentValue}
+                                />
+                              </label>
+                              <label className="block sm:col-span-2">
+                                <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                                  Tam Adres
+                                </span>
+                                <input
+                                  className="h-10 w-full rounded-[10px] border border-[#d4d1c8] px-3 text-sm"
+                                  onChange={(e) => setEditAddressValue(e.target.value)}
+                                  value={editAddressValue}
+                                />
+                              </label>
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <TactileButton
+                                onClick={() => setEditingUnitId(null)}
+                                size="sm"
+                                variant="surface"
+                              >
+                                İptal
+                              </TactileButton>
+                              <TactileButton
+                                onClick={() => handleSaveUnitEdit(selectedUnit.apartmentId)}
+                                size="sm"
+                                variant="dark"
+                              >
+                                Kaydet
+                              </TactileButton>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <TactileButton
-                              onClick={() => handleSaveRent(selectedUnit.apartmentId)}
-                              size="sm"
-                              variant="dark"
-                            >
-                              Kaydet
-                            </TactileButton>
-                            <TactileButton
-                              onClick={() => setEditingUnitId(null)}
+                              onClick={() => {
+                                setEditingUnitId(selectedUnit.apartmentId);
+                                setEditRentValue(String(selectedUnit.monthlyRent));
+                                setEditAddressValue(selectedUnit.fullAddress);
+                              }}
                               size="sm"
                               variant="surface"
                             >
-                              İptal
+                              <PencilSimpleIcon size={14} weight="bold" />
+                              Kira / Adres Düzenle
                             </TactileButton>
+
+                            <HoldToConfirmButton
+                              duration={1000}
+                              onConfirm={() => handleDeleteUnit(selectedUnit.apartmentId)}
+                            >
+                              <TrashIcon size={14} weight="bold" />
+                              Silmek için basılı tut
+                            </HoldToConfirmButton>
                           </div>
-                        ) : (
-                          <TactileButton
-                            onClick={() => {
-                              setEditingUnitId(selectedUnit.apartmentId);
-                              setEditRentValue(String(selectedUnit.monthlyRent));
-                            }}
-                            size="sm"
-                            variant="surface"
-                          >
-                            <PencilSimpleIcon size={14} weight="bold" />
-                            Kirayı Güncelle
-                          </TactileButton>
                         )}
 
-                        <HoldToConfirmButton
-                          duration={1100}
-                          onConfirm={() => handleDeleteUnit(selectedUnit.apartmentId)}
-                        >
-                          <TrashIcon size={14} weight="bold" />
-                          Silmek için basılı tut
-                        </HoldToConfirmButton>
+                        <p className="font-mono text-[10px] text-[#68665f]">
+                          {selectedUnitLeaseCount === 0
+                            ? "● Bu dairede hiç sözleşme yok — güvenle silinebilir."
+                            : `● ${selectedUnitLeaseCount} sözleşme kaydı var — ON DELETE RESTRICT ile korunuyor.`}
+                        </p>
                       </div>
                     ) : (
                       <div className="hardware-recess rounded-[12px] px-4 py-3 font-mono text-[11px] text-[#68665f]">
-                        Kullanıcı modunda salt okunur. Ekleme, güncelleme ve silme için Yönetici Moduna geçin.
+                        Kullanıcı modunda salt okunur. Düzenleme için yönetici olarak giriş yapın.
                       </div>
                     )}
                   </>
                 ) : null}
               </div>
             </div>
-            {/* Mimari Dağılım Diyagramı: Kat × Alan × Oda Sayısı */}
+
             <PropertyDiagram
               apartments={apartments}
               onSelectUnit={setSelectedUnitId}
@@ -889,129 +1023,324 @@ export default function App() {
           </section>
         ) : null}
 
-        {/* ================= SÖZLEŞMELER SEKMESİ ================= */}
+        {/* ================= SÖZLEŞMELER ================= */}
         {activeTab === "leases" ? (
-          <section className="space-y-6">
-            <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-semibold text-base tracking-[-0.02em]">
-                    Kira Sözleşmeleri
-                  </h2>
-                  <p className="mt-0.5 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                    SEQUENCE nextval(&apos;seq_lease_code&apos;) · TRIGGER trg_lease_apartment_status
-                  </p>
-                </div>
-                {isAdmin ? (
-                  <TactileButton
-                    disabled={availableUnits.length === 0}
-                    onClick={() => setShowAddLease((s) => !s)}
-                    size="sm"
-                    variant="accent"
-                  >
-                    <PlusIcon size={14} weight="bold" />
-                    Yeni Sözleşme
-                  </TactileButton>
-                ) : null}
+          <section className="hardware-panel rounded-[18px] p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-base tracking-[-0.02em]">Kira Sözleşmeleri</h2>
+                <p className="mt-0.5 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                  SEQUENCE nextval(&apos;seq_lease_code&apos;) · TRIGGER trg_lease_apartment_status
+                </p>
               </div>
-
-              {showAddLease && isAdmin ? (
-                <form
-                  className="mt-5 grid grid-cols-1 gap-3 border-[#e7e4dc] border-t pt-5 sm:grid-cols-3"
-                  onSubmit={handleCreateLease}
+              {isAdmin ? (
+                <TactileButton
+                  disabled={availableUnits.length === 0}
+                  onClick={() => setShowAddLease((s) => !s)}
+                  size="sm"
+                  variant="accent"
                 >
-                  <select
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
-                    onChange={(e) => setLeaseForm({ ...leaseForm, apartmentId: e.target.value })}
-                    value={leaseForm.apartmentId || String(availableUnits[0]?.apartmentId ?? "")}
-                  >
-                    {availableUnits.map((u) => (
-                      <option key={u.apartmentId} value={u.apartmentId}>
-                        {u.unitCode} — {u.district} (₺{u.monthlyRent.toLocaleString("tr-TR")})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
-                    onChange={(e) => setLeaseForm({ ...leaseForm, tenantId: e.target.value })}
-                    value={leaseForm.tenantId}
-                  >
-                    {tenants.map((t) => (
-                      <option key={t.tenantId} value={t.tenantId}>
-                        {t.fullName}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex gap-2">
+                  <PlusIcon size={14} weight="bold" />
+                  Yeni Sözleşme
+                </TactileButton>
+              ) : null}
+            </div>
+
+            {showAddLease && isAdmin ? (
+              <form
+                className="mt-5 border-[#e7e4dc] border-t pt-5"
+                onSubmit={handleCreateLease}
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                      Müsait Daire
+                    </span>
+                    <select
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
+                      onChange={(e) => setLeaseForm({ ...leaseForm, apartmentId: e.target.value })}
+                      value={leaseForm.apartmentId || String(availableUnits[0]?.apartmentId ?? "")}
+                    >
+                      {availableUnits.map((u) => (
+                        <option key={u.apartmentId} value={u.apartmentId}>
+                          {u.unitCode} — {u.district} (₺{u.monthlyRent.toLocaleString("tr-TR")})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                      Kiracı
+                    </span>
+                    <select
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
+                      onChange={(e) => setLeaseForm({ ...leaseForm, tenantId: e.target.value })}
+                      value={leaseForm.tenantId}
+                    >
+                      {tenants.map((t) => (
+                        <option key={t.tenantId} value={t.tenantId}>
+                          {t.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                      Depozito (Kira Ay Sayısı)
+                    </span>
                     <input
-                      className="h-10 flex-1 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-xs"
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums"
+                      min={0}
+                      onChange={(e) => setLeaseForm({ ...leaseForm, depositMonths: e.target.value })}
+                      type="number"
+                      value={leaseForm.depositMonths}
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                      Başlangıç Tarihi
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-xs"
                       onChange={(e) => setLeaseForm({ ...leaseForm, startDate: e.target.value })}
+                      required
                       type="date"
                       value={leaseForm.startDate}
                     />
-                    <TactileButton size="sm" type="submit" variant="dark">
-                      Oluştur
-                    </TactileButton>
-                  </div>
-                </form>
-              ) : null}
+                  </label>
 
-              <div className="mt-5 overflow-x-auto">
-                <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-                  <thead>
-                    <tr className="border-[#e7e4dc] border-b font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
-                      <th className="py-2.5 pr-3">Kod</th>
-                      <th className="py-2.5 pr-3">Daire</th>
-                      <th className="py-2.5 pr-3">Kiracı</th>
-                      <th className="py-2.5 pr-3">Süre</th>
-                      <th className="py-2.5 pr-3 text-right">Kira</th>
-                      <th className="py-2.5 text-right">Durum</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#f0eee8]">
-                    {leases.map((l) => {
-                      const apt = apartments.find((a) => a.apartmentId === l.apartmentId);
-                      const tenant = tenants.find((t) => t.tenantId === l.tenantId);
-                      return (
-                        <tr key={l.leaseId}>
-                          <td className="py-3 pr-3 font-mono font-medium text-xs">
-                            {l.leaseCode}
-                          </td>
-                          <td className="py-3 pr-3 font-medium">
-                            {apt?.unitCode ?? `#${l.apartmentId}`}
-                          </td>
-                          <td className="py-3 pr-3 text-[#4d4b45]">{tenant?.fullName ?? "-"}</td>
-                          <td className="py-3 pr-3 font-mono text-xs text-[#68665f] tabular-nums">
-                            {l.startDate} → {l.endDate}
-                          </td>
-                          <td className="py-3 pr-3 text-right font-mono text-xs tabular-nums">
-                            ₺{l.monthlyRent.toLocaleString("tr-TR")}
-                          </td>
-                          <td className="py-3 text-right">
-                            {l.isActive && isAdmin ? (
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                      Bitiş Tarihi
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-xs"
+                      onChange={(e) => setLeaseForm({ ...leaseForm, endDate: e.target.value })}
+                      required
+                      type="date"
+                      value={leaseForm.endDate}
+                    />
+                  </label>
+
+                  <div className="flex flex-col justify-end">
+                    <div className="hardware-recess rounded-[10px] px-3 py-2.5 font-mono text-xs tabular-nums">
+                      Depozito:{" "}
+                      <strong>
+                        ₺
+                        {(
+                          (selectedLeasePreviewApt?.monthlyRent ?? 0) *
+                          Math.max(0, Number(leaseForm.depositMonths || 0))
+                        ).toLocaleString("tr-TR")}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4 flex justify-end gap-2">
+                  <TactileButton onClick={() => setShowAddLease(false)} size="sm" variant="surface">
+                    İptal
+                  </TactileButton>
+                  <TactileButton size="sm" type="submit" variant="dark">
+                    Sözleşme Oluştur
+                  </TactileButton>
+                </div>
+              </form>
+            ) : null}
+
+            <div className="mt-5 overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-[#e7e4dc] border-b font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
+                    <th className="py-2.5 pr-3">Kod</th>
+                    <th className="py-2.5 pr-3">Daire</th>
+                    <th className="py-2.5 pr-3">Kiracı</th>
+                    <th className="py-2.5 pr-3">Süre</th>
+                    <th className="py-2.5 pr-3 text-right">Kira</th>
+                    <th className="py-2.5 pr-3 text-right">Depozito</th>
+                    <th className="py-2.5 text-right">Durum</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#f0eee8]">
+                  {leases.map((l) => {
+                    const apt = apartments.find((a) => a.apartmentId === l.apartmentId);
+                    const tenant = tenants.find((t) => t.tenantId === l.tenantId);
+                    return (
+                      <tr key={l.leaseId}>
+                        <td className="py-3 pr-3 font-mono font-medium text-xs">{l.leaseCode}</td>
+                        <td className="py-3 pr-3 font-medium">{apt?.unitCode ?? `#${l.apartmentId}`}</td>
+                        <td className="py-3 pr-3 text-[#4d4b45]">{tenant?.fullName ?? "-"}</td>
+                        <td className="py-3 pr-3 font-mono text-xs text-[#68665f] tabular-nums">
+                          {l.startDate} → {l.endDate}
+                        </td>
+                        <td className="py-3 pr-3 text-right font-mono text-xs tabular-nums">
+                          ₺{l.monthlyRent.toLocaleString("tr-TR")}
+                        </td>
+                        <td className="py-3 pr-3 text-right font-mono text-xs text-[#68665f] tabular-nums">
+                          ₺{l.depositAmount.toLocaleString("tr-TR")}
+                        </td>
+                        <td className="py-3 text-right">
+                          {l.isActive && isAdmin ? (
+                            <TactileButton
+                              onClick={() => handleTerminateLease(l.leaseId)}
+                              size="sm"
+                              variant="surface"
+                            >
+                              Sonlandır
+                            </TactileButton>
+                          ) : (
+                            <span
+                              className={cn(
+                                "rounded-full px-2.5 py-1 font-mono text-[10px] uppercase",
+                                l.isActive
+                                  ? "bg-[#e9f5ee] text-[#1f7545]"
+                                  : "bg-[#f1efe9] text-[#68665f]",
+                              )}
+                            >
+                              {l.isActive ? "Aktif" : "Kapandı"}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+
+        {/* ================= ÖDEMELER + PAYMENT_ALERTS ================= */}
+        {activeTab === "payments" ? (
+          <section className="space-y-6">
+            <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-base tracking-[-0.02em]">
+                    Kira Ödeme Defteri
+                  </h2>
+                  <p className="mt-0.5 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                    Gecikti işaretlendiğinde TRIGGER trg_payment_overdue_alert çalışır
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#faeae8] px-3 py-1 font-mono text-[11px] text-[#9e221b]">
+                  <WarningCircleIcon size={14} weight="fill" />
+                  {overduePayments.length} Gecikmiş
+                </span>
+              </div>
+
+              <div className="mt-5 space-y-2.5">
+                {payments.map((p) => {
+                  const lease = leases.find((l) => l.leaseId === p.leaseId);
+                  const tenant = tenants.find((t) => t.tenantId === lease?.tenantId);
+                  return (
+                    <div
+                      className="flex flex-col gap-3 rounded-[13px] border border-[#e7e4dc] bg-[#fcfbf8] p-4 sm:flex-row sm:items-center sm:justify-between"
+                      key={p.paymentId}
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-semibold text-xs">
+                            #{String(p.paymentId).padStart(2, "0")} · {lease?.leaseCode ?? "-"}
+                          </span>
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 font-mono text-[10px] uppercase",
+                              p.status === "PAID" && "bg-[#e9f5ee] text-[#1f7545]",
+                              p.status === "PENDING" && "bg-[#f2ede2] text-[#7a6128]",
+                              p.status === "OVERDUE" && "bg-[#faeae8] text-[#9e221b]",
+                            )}
+                          >
+                            {PAYMENT_STATUS_LABELS[p.status]}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#68665f]">
+                          {tenant?.fullName ?? "-"} · Vade {p.dueDate}
+                          {p.paidDate ? ` · Ödeme ${p.paidDate}` : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="font-mono font-semibold text-sm tabular-nums">
+                          ₺{p.amount.toLocaleString("tr-TR")}
+                        </span>
+                        {isAdmin ? (
+                          <>
+                            {p.status !== "PAID" ? (
                               <TactileButton
-                                onClick={() => handleTerminateLease(l.leaseId)}
+                                onClick={() => handlePaymentToggle(p.paymentId, "PAID")}
+                                size="sm"
+                                variant="dark"
+                              >
+                                Ödendi İşaretle
+                              </TactileButton>
+                            ) : null}
+                            {p.status !== "OVERDUE" ? (
+                              <TactileButton
+                                onClick={() => handlePaymentToggle(p.paymentId, "OVERDUE")}
                                 size="sm"
                                 variant="surface"
                               >
-                                Sonlandır
+                                Gecikti İşaretle
                               </TactileButton>
-                            ) : (
-                              <span
-                                className={cn(
-                                  "rounded-full px-2.5 py-1 font-mono text-[10px] uppercase",
-                                  l.isActive
-                                    ? "bg-[#e9f5ee] text-[#1f7545]"
-                                    : "bg-[#f1efe9] text-[#68665f]",
-                                )}
-                              >
-                                {l.isActive ? "Aktif" : "Kapandı"}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                            ) : null}
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Persisted Trigger #2 Audit Table (payment_alerts) */}
+            <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
+                    Madde #12 · Trigger #2 Kanıt Tablosu
+                  </span>
+                  <h3 className="font-semibold text-base">
+                    payment_alerts ({alerts.length} kayıt)
+                  </h3>
+                </div>
+                <TactileButton
+                  onClick={async () => {
+                    const res = await rentdeskApi.getAlerts();
+                    setAlerts(res.data);
+                  }}
+                  size="sm"
+                  variant="surface"
+                >
+                  <ArrowCounterClockwiseIcon size={14} weight="bold" />
+                  Yenile
+                </TactileButton>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[540px] text-left text-xs">
+                  <thead>
+                    <tr className="border-[#e7e4dc] border-b font-mono text-[10px] text-[#68665f] uppercase">
+                      <th className="py-2 pr-3">ID</th>
+                      <th className="py-2 pr-3">Ödeme #</th>
+                      <th className="py-2 pr-3">Trigger Mesajı</th>
+                      <th className="py-2 text-right">Tarih</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#f0eee8] font-mono tabular-nums">
+                    {alerts.map((a) => (
+                      <tr key={a.alertId}>
+                        <td className="py-2.5 pr-3 text-[#68665f]">#{a.alertId}</td>
+                        <td className="py-2.5 pr-3 font-semibold text-[#c43028]">
+                          #{a.paymentId}
+                        </td>
+                        <td className="py-2.5 pr-3 font-sans text-[#181816]">{a.message}</td>
+                        <td className="py-2.5 text-right text-[#68665f]">
+                          {new Date(a.createdAt).toLocaleString("tr-TR")}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -1019,93 +1348,208 @@ export default function App() {
           </section>
         ) : null}
 
-        {/* ================= ÖDEMELER SEKMESİ ================= */}
-        {activeTab === "payments" ? (
-          <section className="hardware-panel rounded-[18px] p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-semibold text-base tracking-[-0.02em]">
-                  Kira Ödeme Defteri
-                </h2>
-                <p className="mt-0.5 font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
-                  Gecikti işaretlendiğinde TRIGGER trg_payment_overdue_alert çalışır
-                </p>
+        {/* ================= KİŞİLER (EV SAHİBİ & KİRACI) ================= */}
+        {activeTab === "people" ? (
+          <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Ev Sahipleri */}
+            <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
+              <div className="mb-4">
+                <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
+                  owners ({owners.length})
+                </span>
+                <h2 className="font-semibold text-base">Ev Sahipleri</h2>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#faeae8] px-3 py-1 font-mono text-[11px] text-[#9e221b]">
-                <WarningCircleIcon size={14} weight="fill" />
-                {overduePayments.length} Gecikmiş
-              </span>
-            </div>
 
-            <div className="mt-5 space-y-2.5">
-              {payments.map((p) => {
-                const lease = leases.find((l) => l.leaseId === p.leaseId);
-                const tenant = tenants.find((t) => t.tenantId === lease?.tenantId);
-                return (
-                  <div
-                    className="flex flex-col gap-3 rounded-[13px] border border-[#e7e4dc] bg-[#fcfbf8] p-4 sm:flex-row sm:items-center sm:justify-between"
-                    key={p.paymentId}
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-semibold text-xs">
-                          #{String(p.paymentId).padStart(2, "0")} · {lease?.leaseCode ?? "-"}
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded-full px-2 py-0.5 font-mono text-[10px] uppercase",
-                            p.status === "PAID" && "bg-[#e9f5ee] text-[#1f7545]",
-                            p.status === "PENDING" && "bg-[#f2ede2] text-[#7a6128]",
-                            p.status === "OVERDUE" && "bg-[#faeae8] text-[#9e221b]",
-                          )}
-                        >
-                          {PAYMENT_STATUS_LABELS[p.status]}
-                        </span>
+              {isAdmin ? (
+                <form
+                  className="mb-5 grid grid-cols-1 gap-2.5 border-[#e7e4dc] border-b pb-5 sm:grid-cols-2"
+                  onSubmit={handleCreateOwner}
+                >
+                  <label className="block sm:col-span-2">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                      Ad Soyad
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
+                      onChange={(e) => setOwnerForm({ ...ownerForm, fullName: e.target.value })}
+                      required
+                      value={ownerForm.fullName}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                      E-posta
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
+                      onChange={(e) => setOwnerForm({ ...ownerForm, email: e.target.value })}
+                      required
+                      type="email"
+                      value={ownerForm.email}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                      Telefon
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-xs"
+                      onChange={(e) => setOwnerForm({ ...ownerForm, phone: e.target.value })}
+                      placeholder="+90 532 ..."
+                      required
+                      value={ownerForm.phone}
+                    />
+                  </label>
+                  <div className="sm:col-span-2">
+                    <TactileButton className="w-full" size="sm" type="submit" variant="accent">
+                      <PlusIcon size={14} weight="bold" />
+                      Ev Sahibi Ekle
+                    </TactileButton>
+                  </div>
+                </form>
+              ) : null}
+
+              <div className="space-y-2">
+                {owners.map((o) => {
+                  const unitCount = apartments.filter((a) => a.ownerId === o.ownerId).length;
+                  return (
+                    <div
+                      className="flex flex-col gap-2 rounded-[12px] border border-[#e7e4dc] bg-[#fcfbf8] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                      key={o.ownerId}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm">{o.fullName}</p>
+                        <p className="truncate font-mono text-[11px] text-[#68665f]">
+                          {o.email} · {o.phone}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] text-[#68665f]">
+                          {unitCount} kayıtlı daire
+                        </p>
                       </div>
-                      <p className="mt-1 text-xs text-[#68665f]">
-                        {tenant?.fullName ?? "-"} · Vade {p.dueDate}
-                        {p.paidDate ? ` · Ödeme ${p.paidDate}` : ""}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="font-mono font-semibold text-sm tabular-nums">
-                        ₺{p.amount.toLocaleString("tr-TR")}
-                      </span>
                       {isAdmin ? (
-                        <>
-                          {p.status !== "PAID" ? (
-                            <TactileButton
-                              onClick={() => handlePaymentToggle(p.paymentId, "PAID")}
-                              size="sm"
-                              variant="dark"
-                            >
-                              Ödendi İşaretle
-                            </TactileButton>
-                          ) : null}
-                          {p.status !== "OVERDUE" ? (
-                            <TactileButton
-                              onClick={() => handlePaymentToggle(p.paymentId, "OVERDUE")}
-                              size="sm"
-                              variant="surface"
-                            >
-                              Gecikti İşaretle
-                            </TactileButton>
-                          ) : null}
-                        </>
+                        <HoldToConfirmButton
+                          className="min-w-28"
+                          duration={900}
+                          onConfirm={() => handleDeleteOwner(o.ownerId)}
+                        >
+                          <TrashIcon size={13} weight="bold" />
+                          Sil
+                        </HoldToConfirmButton>
                       ) : null}
                     </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Kiracılar */}
+            <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
+              <div className="mb-4">
+                <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
+                  tenants ({tenants.length})
+                </span>
+                <h2 className="font-semibold text-base">Kiracılar</h2>
+              </div>
+
+              {isAdmin ? (
+                <form
+                  className="mb-5 grid grid-cols-1 gap-2.5 border-[#e7e4dc] border-b pb-5 sm:grid-cols-2"
+                  onSubmit={handleCreateTenant}
+                >
+                  <label className="block sm:col-span-2">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                      Ad Soyad
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
+                      onChange={(e) => setTenantForm({ ...tenantForm, fullName: e.target.value })}
+                      required
+                      value={tenantForm.fullName}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                      E-posta
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
+                      onChange={(e) => setTenantForm({ ...tenantForm, email: e.target.value })}
+                      required
+                      type="email"
+                      value={tenantForm.email}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                      Telefon
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-xs"
+                      onChange={(e) => setTenantForm({ ...tenantForm, phone: e.target.value })}
+                      placeholder="+90 541 ..."
+                      required
+                      value={tenantForm.phone}
+                    />
+                  </label>
+                  <label className="block sm:col-span-2">
+                    <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase">
+                      Kimlik No (Maskeli)
+                    </span>
+                    <input
+                      className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-xs"
+                      onChange={(e) =>
+                        setTenantForm({ ...tenantForm, nationalIdMask: e.target.value })
+                      }
+                      value={tenantForm.nationalIdMask}
+                    />
+                  </label>
+                  <div className="sm:col-span-2">
+                    <TactileButton className="w-full" size="sm" type="submit" variant="dark">
+                      <PlusIcon size={14} weight="bold" />
+                      Kiracı Ekle
+                    </TactileButton>
                   </div>
-                );
-              })}
+                </form>
+              ) : null}
+
+              <div className="space-y-2">
+                {tenants.map((t) => {
+                  const leaseCount = leases.filter((l) => l.tenantId === t.tenantId).length;
+                  return (
+                    <div
+                      className="flex flex-col gap-2 rounded-[12px] border border-[#e7e4dc] bg-[#fcfbf8] p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                      key={t.tenantId}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm">{t.fullName}</p>
+                        <p className="truncate font-mono text-[11px] text-[#68665f]">
+                          {t.email} · {t.phone}
+                        </p>
+                        <p className="mt-0.5 font-mono text-[10px] text-[#68665f]">
+                          {t.nationalIdMask} · {leaseCount} sözleşme
+                        </p>
+                      </div>
+                      {isAdmin ? (
+                        <HoldToConfirmButton
+                          className="min-w-28"
+                          duration={900}
+                          onConfirm={() => handleDeleteTenant(t.tenantId)}
+                        >
+                          <TrashIcon size={13} weight="bold" />
+                          Sil
+                        </HoldToConfirmButton>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </section>
         ) : null}
 
-        {/* ================= SQL LAB SEKMESİ (Madde #6, #9, #10, #11) ================= */}
+        {/* ================= SQL LAB ================= */}
         {activeTab === "lab" ? (
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Madde #6: VIEW */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6 lg:col-span-2">
               <div className="mb-3 flex items-center justify-between">
                 <div>
@@ -1135,8 +1579,15 @@ export default function App() {
                         <td className="py-2 pr-3">{r.unitCode}</td>
                         <td className="py-2 pr-3 font-sans">{r.district}</td>
                         <td className="py-2 pr-3 font-sans">{r.tenantName}</td>
-                        <td className="py-2 pr-3 text-right">₺{r.monthlyRent.toLocaleString("tr-TR")}</td>
-                        <td className={cn("py-2 text-right", r.overdueCount > 0 && "text-[#c43028] font-semibold")}>
+                        <td className="py-2 pr-3 text-right">
+                          ₺{r.monthlyRent.toLocaleString("tr-TR")}
+                        </td>
+                        <td
+                          className={cn(
+                            "py-2 text-right",
+                            r.overdueCount > 0 && "font-semibold text-[#c43028]",
+                          )}
+                        >
                           {r.overdueCount}
                         </td>
                       </tr>
@@ -1146,7 +1597,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Madde #9: UNION / INTERSECT / EXCEPT */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
                 Madde #9 · Küme Operatörleri
@@ -1182,7 +1632,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Madde #10: Aggregate + HAVING */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
                 Madde #10 · Aggregate + HAVING
@@ -1223,7 +1672,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Madde #11 Fonksiyon 1: RECORD + CURSOR */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6 lg:col-span-2">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
                 Madde #11 · Fonksiyon 1 (RECORD + CURSOR)
@@ -1267,7 +1715,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Madde #11 Fonksiyon 2: Bütçe Araması */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
                 Madde #11 · Fonksiyon 2
@@ -1319,7 +1766,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Madde #11 Fonksiyon 3: Kiracı Güven Skoru */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
                 Madde #11 · Fonksiyon 3
@@ -1371,9 +1817,9 @@ export default function App() {
         ) : null}
       </main>
 
-      {/* Mobil Alt Donanım Navigasyon Çubuğu */}
-      <nav className="fixed right-0 bottom-0 left-0 z-30 border-[#d4d1c8] border-t bg-[#f3f2ee]/94 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
-        <div className="mx-auto grid max-w-md grid-cols-4 gap-1.5">
+      {/* Mobil Alt Navigasyon (5 sekme uyumlu) */}
+      <nav className="fixed right-0 bottom-0 left-0 z-30 border-[#d4d1c8] border-t bg-[#f3f2ee]/94 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
+        <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
           {TABS.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -1391,15 +1837,16 @@ export default function App() {
               >
                 <Icon
                   className={active ? "text-[#eb4f17]" : undefined}
-                  size={18}
+                  size={17}
                   weight={active ? "fill" : "regular"}
                 />
-                <span>{t.label}</span>
+                <span>{t.shortLabel}</span>
               </button>
             );
           })}
         </div>
       </nav>
+
       {showLogin ? (
         <LoginModal
           onClose={() => setShowLogin(false)}
