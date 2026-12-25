@@ -15,6 +15,8 @@ import {
 import { requireAdmin, requireAuth } from "../middleware/auth.js";
 
 const router = Router();
+// Require login for EVERY data endpoint (read AND write!)
+router.use(requireAuth);
 
 router.get("/bootstrap", async (_req, res) => {
   try {

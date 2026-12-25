@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DynamicButton } from "@/components/DynamicButton";
 import { HoldToConfirmButton } from "@/components/HoldToConfirmButton";
 import { KeycardObject } from "@/components/KeycardObject";
-import { LoginModal } from "@/components/LoginModal";
+import { LoginScreen } from "@/components/LoginScreen";
 import { LogoTraceLoader } from "@/components/LogoTraceLoader";
 import { PropertyDiagram } from "@/components/PropertyDiagram";
 import { ScrollFadeList } from "@/components/ScrollFadeList";
@@ -74,8 +74,8 @@ const TIER_LABELS: Record<TenantScoreResult["tier"], string> = {
 export default function App() {
   const [bootDone, setBootDone] = useState(false);
   const [ready, setReady] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [showLogin, setShowLogin] = useState(false);
   const role = currentUser?.role ?? "user";
   const isAdmin = role === "admin";
   const [activeTab, setActiveTab] = useState<TabId>("units");
@@ -120,7 +120,6 @@ export default function App() {
     depositMonths: "2",
   });
 
-  // Owners & Tenants Forms
   const [ownerForm, setOwnerForm] = useState({ fullName: "", email: "", phone: "" });
   const [tenantForm, setTenantForm] = useState({
     fullName: "",
@@ -129,7 +128,6 @@ export default function App() {
     nationalIdMask: "••• ••• 0000",
   });
 
-  // SQL Lab States
   const [viewRows, setViewRows] = useState<ActiveLeaseViewRow[]>([]);
   const [setOpMode, setSetOpMode] = useState<"UNION" | "INTERSECT" | "EXCEPT">("EXCEPT");
   const [setOpRows, setSetOpRows] = useState<Array<{ label: string; detail: string }>>([]);
@@ -196,7 +194,31 @@ export default function App() {
     [districtFilter, fetchAll, maxRent, minRent],
   );
 
+  // 1) Restore existing session token before deciding Login vs Dashboard
   useEffect(() => {
+    let mounted = true;
+    (async () => {
+      if (getStoredToken()) {
+        try {
+          const me = await rentdeskApi.getMe();
+          if (mounted) setCurrentUser(me.data);
+        } catch {
+          rentdeskApi.logout();
+        }
+      }
+      if (mounted) {
+        setAuthChecking(false);
+        setReady(true);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // 2) Load database records ONLY after login
+  useEffect(() => {
+    if (!currentUser) return;
     let mounted = true;
     (async () => {
       try {
@@ -215,31 +237,16 @@ export default function App() {
         setOverdueRows(oRes.data);
         setBudgetRows(bRes.data);
         setScoreResult(tRes.data);
-
-        if (getStoredToken()) {
-          try {
-            const me = await rentdeskApi.getMe();
-            if (mounted) setCurrentUser(me.data);
-          } catch {
-            rentdeskApi.logout();
-          }
-        }
       } catch (err) {
         if (mounted) {
-          pushError(
-            err instanceof Error
-              ? err.message
-              : "Backend API'ye bağlanılamadı (http://localhost:4000).",
-          );
+          pushError(err instanceof Error ? err.message : "Veriler yüklenemedi.");
         }
-      } finally {
-        if (mounted) setReady(true);
       }
     })();
     return () => {
       mounted = false;
     };
-  }, [fetchAll, pushError]);
+  }, [currentUser, fetchAll, pushError]);
 
   const districts = useMemo(
     () => ["ALL", "Kadıköy", "Beşiktaş", "Şişli", "Üsküdar", "Beyoğlu", "Sarıyer", "Ataşehir"],
@@ -289,6 +296,19 @@ export default function App() {
     const id = Number(leaseForm.apartmentId || availableUnits[0]?.apartmentId);
     return apartments.find((a) => a.apartmentId === id) ?? null;
   }, [apartments, availableUnits, leaseForm.apartmentId]);
+
+  function handleLogout() {
+    rentdeskApi.logout();
+    setCurrentUser(null);
+    setApartments([]);
+    setOwners([]);
+    setTenants([]);
+    setLeases([]);
+    setPayments([]);
+    setAlerts([]);
+    setViewRows([]);
+    setNotices([]);
+  }
 
   async function handleSearchUnits(e: React.FormEvent) {
     e.preventDefault();
@@ -462,8 +482,8 @@ export default function App() {
       <div className="flex min-h-dvh flex-col items-center justify-center bg-[#f3f2ee] px-6 text-[#181816]">
         <LogoTraceLoader
           ariaLabel="RentDesk yükleniyor"
-          isComplete={ready}
-          loading={!ready}
+          isComplete={!authChecking && ready}
+          loading={authChecking || !ready}
           onDone={() => setBootDone(true)}
           size={62}
           strokeWidth={3}
@@ -472,6 +492,25 @@ export default function App() {
           RentDesk · Konsol Başlatılıyor
         </p>
       </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginScreen
+        onSuccess={(user) => {
+          setCurrentUser(user);
+          pushNotices([
+            {
+              id: `${Date.now()}-auth`,
+              triggerName: "PG AUTH",
+              severity: "success",
+              message: `${user.fullName} (${user.role}) olarak giriş yapıldı.`,
+              timestamp: new Date().toLocaleTimeString("tr-TR", { hour12: false }),
+            },
+          ]);
+        }}
+      />
     );
   }
 
@@ -533,18 +572,11 @@ export default function App() {
                 <UserIcon size={14} weight="bold" />
               )
             }
-            onClick={() => {
-              if (currentUser) {
-                rentdeskApi.logout();
-                setCurrentUser(null);
-              } else {
-                setShowLogin(true);
-              }
-            }}
-            stateKey={currentUser?.username ?? "guest"}
+            onClick={handleLogout}
+            stateKey={currentUser.username}
             variant={isAdmin ? "primary" : "secondary"}
           >
-            {currentUser ? `${currentUser.username} · Çıkış` : "Giriş Yap"}
+            {`${currentUser.username} · Çıkış`}
           </DynamicButton>
         </div>
       </header>
@@ -904,7 +936,6 @@ export default function App() {
 
                     {isAdmin ? (
                       <div className="hardware-panel space-y-4 rounded-[16px] p-4">
-                        {/* Durum Değiştirici: Müsait / Dolu / Bakımda */}
                         <div className="flex flex-wrap items-center justify-between gap-2 border-[#efede7] border-b pb-3">
                           <span className="font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
                             Daire Durumu
@@ -1295,7 +1326,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Persisted Trigger #2 Audit Table (payment_alerts) */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1348,10 +1378,9 @@ export default function App() {
           </section>
         ) : null}
 
-        {/* ================= KİŞİLER (EV SAHİBİ & KİRACI) ================= */}
+        {/* ================= KİŞİLER ================= */}
         {activeTab === "people" ? (
           <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Ev Sahipleri */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <div className="mb-4">
                 <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
@@ -1442,7 +1471,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Kiracılar */}
             <div className="hardware-panel rounded-[18px] p-5 sm:p-6">
               <div className="mb-4">
                 <span className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.12em]">
@@ -1817,7 +1845,6 @@ export default function App() {
         ) : null}
       </main>
 
-      {/* Mobil Alt Navigasyon (5 sekme uyumlu) */}
       <nav className="fixed right-0 bottom-0 left-0 z-30 border-[#d4d1c8] border-t bg-[#f3f2ee]/94 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md md:hidden">
         <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
           {TABS.map((t) => {
@@ -1846,24 +1873,6 @@ export default function App() {
           })}
         </div>
       </nav>
-
-      {showLogin ? (
-        <LoginModal
-          onClose={() => setShowLogin(false)}
-          onSuccess={(user) => {
-            setCurrentUser(user);
-            pushNotices([
-              {
-                id: `${Date.now()}-auth`,
-                triggerName: "PG AUTH",
-                severity: "success",
-                message: `${user.fullName} (${user.role}) olarak giriş yapıldı.`,
-                timestamp: new Date().toLocaleTimeString("tr-TR", { hour12: false }),
-              },
-            ]);
-          }}
-        />
-      ) : null}
     </div>
   );
 }

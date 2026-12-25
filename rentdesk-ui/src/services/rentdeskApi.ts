@@ -16,8 +16,8 @@ import type {
 } from "@/types/rentdesk";
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_URL ?? "http://localhost:4000/api";
-
+  import.meta.env.VITE_API_URL ??
+  (import.meta.env.PROD ? "/api" : "http://localhost:4000/api");
 const TOKEN_KEY = "rentdesk_auth_token";
 
 export interface AuthUser {

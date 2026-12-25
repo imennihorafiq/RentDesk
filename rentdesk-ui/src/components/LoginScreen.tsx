@@ -1,13 +1,12 @@
-import { LockKeyIcon, XIcon } from "@phosphor-icons/react";
+import { LockKeyIcon } from "@phosphor-icons/react";
 import { useState } from "react";
+import { LogoTraceLoader } from "@/components/LogoTraceLoader";
 import { TactileButton } from "@/components/TactileButton";
 import { type AuthUser, rentdeskApi } from "@/services/rentdeskApi";
 
-export function LoginModal({
-  onClose,
+export function LoginScreen({
   onSuccess,
 }: {
-  onClose: () => void;
   onSuccess: (user: AuthUser) => void;
 }) {
   const [username, setUsername] = useState("admin");
@@ -22,7 +21,6 @@ export function LoginModal({
     try {
       const res = await rentdeskApi.login(username, password);
       onSuccess(res.data.user);
-      onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Giriş yapılamadı.");
     } finally {
@@ -31,30 +29,32 @@ export function LoginModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/25 p-3 backdrop-blur-xs sm:items-center">
-      <div className="hardware-panel w-full max-w-sm rounded-[20px] p-6">
-        <div className="flex items-start justify-between">
-          <div>
-            <p className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.14em]">
-              Madde #13 · PostgreSQL Auth
-            </p>
-            <h2 className="mt-1 font-semibold text-lg tracking-[-0.02em]">
-              RentDesk Giriş
-            </h2>
+    <div className="flex min-h-dvh items-center justify-center px-4 py-10">
+      <div className="hardware-panel w-full max-w-sm rounded-[22px] p-6 sm:p-7">
+        <div className="flex flex-col items-center text-center">
+          <div className="flex size-14 items-center justify-center rounded-[15px] border border-[#d4d1c8] bg-white shadow-[inset_0_1px_0_#fff,0_4px_10px_rgb(24_24_22/6%)]">
+            <LogoTraceLoader
+              ariaLabel="RentDesk"
+              isComplete
+              loading={false}
+              size={34}
+              strokeWidth={2.5}
+            />
           </div>
-          <button
-            aria-label="Kapat"
-            className="cursor-pointer rounded-lg p-1 text-[#68665f] hover:bg-[#f3f2ee] hover:text-[#181816]"
-            onClick={onClose}
-            type="button"
-          >
-            <XIcon size={18} weight="bold" />
-          </button>
+          <p className="mt-4 font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.16em]">
+            Veritabanı Lab 2627 · PostgreSQL Auth
+          </p>
+          <h1 className="mt-1 font-semibold text-2xl tracking-[-0.03em]">
+            RentDesk
+          </h1>
+          <p className="mt-1 text-[#68665f] text-xs">
+            Devam etmek için lütfen hesabınızla giriş yapın.
+          </p>
         </div>
 
-        <form className="mt-5 space-y-3" onSubmit={handleSubmit}>
+        <form className="mt-6 space-y-3.5" onSubmit={handleSubmit}>
           <label className="block">
-            <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+            <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
               Kullanıcı Adı
             </span>
             <input
@@ -67,7 +67,7 @@ export function LoginModal({
           </label>
 
           <label className="block">
-            <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+            <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
               Şifre
             </span>
             <input
@@ -98,9 +98,9 @@ export function LoginModal({
           </TactileButton>
         </form>
 
-        <div className="hardware-recess mt-4 rounded-[12px] p-3 font-mono text-[11px] text-[#55534d]">
+        <div className="hardware-recess mt-5 rounded-[12px] p-3 font-mono text-[11px] text-[#55534d]">
           <p className="font-semibold text-[#181816]">Demo Hesapları (app_users):</p>
-          <div className="mt-1.5 flex justify-between">
+          <div className="mt-1.5 flex items-center justify-between gap-2">
             <button
               className="cursor-pointer underline decoration-dotted hover:text-[#eb4f17]"
               onClick={() => {

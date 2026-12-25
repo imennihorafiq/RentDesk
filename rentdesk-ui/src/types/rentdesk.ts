@@ -15,6 +15,7 @@ export interface Apartment {
   buildingName: string;
   unitCode: string;
   district: string;
+  fullAddress: string;
   floor: number;
   rooms: number;
   areaSqm: number;
@@ -32,7 +33,7 @@ export interface Tenant {
 
 export interface Lease {
   leaseId: number;
-  leaseCode: string; // AUTO via PostgreSQL SEQUENCE seq_lease_code
+  leaseCode: string;
   apartmentId: number;
   tenantId: number;
   startDate: string;
@@ -49,6 +50,13 @@ export interface Payment {
   paidDate: string | null;
   amount: number;
   status: PaymentStatus;
+}
+
+export interface PaymentAlert {
+  alertId: number;
+  paymentId: number;
+  message: string;
+  createdAt: string;
 }
 
 export interface TriggerNotice {
@@ -99,10 +107,4 @@ export interface TenantScoreResult {
   overdueCount: number;
   score: number;
   tier: "EXCELLENT" | "GOOD" | "WATCH";
-}
-export interface PaymentAlert {
-  alertId: number;
-  paymentId: number;
-  message: string;
-  createdAt: string;
 }
