@@ -23,8 +23,8 @@ import { KeycardObject } from "@/components/KeycardObject";
 import { LogoTraceLoader } from "@/components/LogoTraceLoader";
 import { ScrollFadeList } from "@/components/ScrollFadeList";
 import { TactileButton } from "@/components/TactileButton";
+import { PropertyDiagram } from "@/components/PropertyDiagram";
 import { cn } from "@/helpers/classname-helper";
-import { rentdeskApi } from "@/services/rentdeskApi";
 import type {
   ActiveLeaseViewRow,
   Apartment,
@@ -36,8 +36,9 @@ import type {
   Tenant,
   TenantScoreResult,
   TriggerNotice,
-  UserRole,
 } from "@/types/rentdesk";
+import { LoginModal } from "@/components/LoginModal";
+import { type AuthUser, getStoredToken, rentdeskApi } from "@/services/rentdeskApi";
 
 type TabId = "units" | "leases" | "payments" | "lab";
 
@@ -63,7 +64,9 @@ const TIER_LABELS: Record<TenantScoreResult["tier"], string> = {
 export default function App() {
   const [bootDone, setBootDone] = useState(false);
   const [ready, setReady] = useState(false);
-  const [role, setRole] = useState<UserRole>("admin");
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [showLogin, setShowLogin] = useState(false);
+  const role = currentUser?.role ?? "user";
   const [activeTab, setActiveTab] = useState<TabId>("units");
 
   const [apartments, setApartments] = useState<Apartment[]>([]);
@@ -170,27 +173,47 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      await fetchAll({ district: "ALL", min: "", max: "" });
-      const [sRes, hRes, oRes, bRes, tRes] = await Promise.all([
-        rentdeskApi.runSetOperator("EXCEPT"),
-        rentdeskApi.getDistrictHaving(2),
-        rentdeskApi.fnOverdueSummary(8),
-        rentdeskApi.fnBudgetSearch(40000, "ALL"),
-        rentdeskApi.fnTenantPaymentScore(2),
-      ]);
-      if (!mounted) return;
-      setSetOpRows(sRes.data);
-      setSetOpSql(sRes.meta?.sqlRef ?? "");
-      setHavingRows(hRes.data);
-      setOverdueRows(oRes.data);
-      setBudgetRows(bRes.data);
-      setScoreResult(tRes.data);
-      setReady(true);
+      try {
+        await fetchAll({ district: "ALL", min: "", max: "" });
+        const [sRes, hRes, oRes, bRes, tRes] = await Promise.all([
+          rentdeskApi.runSetOperator("EXCEPT"),
+          rentdeskApi.getDistrictHaving(2),
+          rentdeskApi.fnOverdueSummary(8),
+          rentdeskApi.fnBudgetSearch(40000, "ALL"),
+          rentdeskApi.fnTenantPaymentScore(2),
+        ]);
+        if (!mounted) return;
+        setSetOpRows(sRes.data);
+        setSetOpSql(sRes.meta?.sqlRef ?? "");
+        setHavingRows(hRes.data);
+        setOverdueRows(oRes.data);
+        setBudgetRows(bRes.data);
+        setScoreResult(tRes.data);
+
+        if (getStoredToken()) {
+          try {
+            const me = await rentdeskApi.getMe();
+            if (mounted) setCurrentUser(me.data);
+          } catch {
+            rentdeskApi.logout();
+          }
+        }
+      } catch (err) {
+        if (mounted) {
+          pushError(
+            err instanceof Error
+              ? err.message
+              : "Backend API'ye bağlanılamadı (http://localhost:4000).",
+          );
+        }
+      } finally {
+        if (mounted) setReady(true);
+      }
     })();
     return () => {
       mounted = false;
     };
-  }, [fetchAll]);
+  }, [fetchAll, pushError]);
 
   const districts = useMemo(
     () => ["ALL", "Kadıköy", "Beşiktaş", "Şişli", "Üsküdar", "Beyoğlu", "Sarıyer", "Ataşehir"],
@@ -361,7 +384,7 @@ export default function App() {
                   RentDesk
                 </span>
                 <span className="hidden rounded-md border border-[#dddbd3] bg-white px-1.5 py-0.5 font-mono text-[9px] text-[#68665f] uppercase sm:inline">
-                  Örnek · PG Hazır
+                  PostgreSQL Canlı!
                 </span>
               </div>
               <p className="font-mono text-[10px] text-[#68665f] uppercase tracking-[0.12em]">
@@ -409,11 +432,18 @@ export default function App() {
                 <UserIcon size={14} weight="bold" />
               )
             }
-            onClick={() => setRole((r) => (r === "admin" ? "user" : "admin"))}
-            stateKey={role}
+            onClick={() => {
+              if (currentUser) {
+                rentdeskApi.logout();
+                setCurrentUser(null);
+              } else {
+                setShowLogin(true);
+              }
+            }}
+            stateKey={currentUser?.username ?? "guest"}
             variant={isAdmin ? "primary" : "secondary"}
           >
-            {isAdmin ? "Yönetici Modu" : "Kullanıcı Modu"}
+            {currentUser ? `${currentUser.username} · Çıkış` : "Giriş Yap"}
           </DynamicButton>
         </div>
       </header>
@@ -581,68 +611,154 @@ export default function App() {
 
               {/* Satır içi Ekleme Formu (Madde #4 INSERT) */}
               {showAddUnit && isAdmin ? (
-                <div className="mt-5 grid grid-cols-1 gap-3 border-[#e7e4dc] border-t pt-5 sm:grid-cols-4">
-                  <input
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
-                    onChange={(e) => setUnitForm({ ...unitForm, buildingName: e.target.value })}
-                    placeholder="Bina adı"
-                    value={unitForm.buildingName}
-                  />
-                  <input
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
-                    onChange={(e) => setUnitForm({ ...unitForm, unitCode: e.target.value })}
-                    placeholder="Daire kodu (örn. MD-302)"
-                    value={unitForm.unitCode}
-                  />
-                  <select
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
-                    onChange={(e) => setUnitForm({ ...unitForm, district: e.target.value })}
-                    value={unitForm.district}
-                  >
-                    {districts
-                      .filter((d) => d !== "ALL")
-                      .map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                  </select>
-                  <input
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
-                    onChange={(e) => setUnitForm({ ...unitForm, monthlyRent: e.target.value })}
-                    placeholder="Kira ₺ (CHECK için -5 dene)"
-                    type="number"
-                    value={unitForm.monthlyRent}
-                  />
-                  <select
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm"
-                    onChange={(e) => setUnitForm({ ...unitForm, ownerId: e.target.value })}
-                    value={unitForm.ownerId}
-                  >
-                    {owners.map((o) => (
-                      <option key={o.ownerId} value={o.ownerId}>
-                        Ev Sahibi: {o.fullName}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
-                    onChange={(e) => setUnitForm({ ...unitForm, rooms: e.target.value })}
-                    placeholder="Oda sayısı"
-                    type="number"
-                    value={unitForm.rooms}
-                  />
-                  <input
-                    className="h-10 rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm"
-                    onChange={(e) => setUnitForm({ ...unitForm, areaSqm: e.target.value })}
-                    placeholder="Alan (m²)"
-                    type="number"
-                    value={unitForm.areaSqm}
-                  />
-                  <TactileButton onClick={handleCreateUnit} size="sm" variant="accent">
-                    <CheckIcon size={14} weight="bold" />
-                    Daireyi Kaydet
-                  </TactileButton>
+                <div className="mt-5 border-[#e7e4dc] border-t pt-5">
+                  <div className="mb-3 flex items-center justify-between">
+                    <p className="font-mono text-[10px] text-[#eb4f17] uppercase tracking-[0.14em]">
+                      Yeni Daire Kaydı (INSERT)
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                    <label className="block">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        Bina Adı
+                      </span>
+                      <input
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm outline-none focus:border-[#181816]"
+                        onChange={(e) => setUnitForm({ ...unitForm, buildingName: e.target.value })}
+                        placeholder="örn. Moda Terrace"
+                        value={unitForm.buildingName}
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        Daire Kodu
+                      </span>
+                      <input
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm outline-none focus:border-[#181816]"
+                        onChange={(e) => setUnitForm({ ...unitForm, unitCode: e.target.value })}
+                        placeholder="örn. MD-302"
+                        value={unitForm.unitCode}
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        İlçe
+                      </span>
+                      <select
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm outline-none focus:border-[#181816]"
+                        onChange={(e) => setUnitForm({ ...unitForm, district: e.target.value })}
+                        value={unitForm.district}
+                      >
+                        {districts
+                          .filter((d) => d !== "ALL")
+                          .map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+
+                    <label className="block">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        Aylık Kira (₺)
+                      </span>
+                      <input
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
+                        onChange={(e) => setUnitForm({ ...unitForm, monthlyRent: e.target.value })}
+                        placeholder="CHECK için -5 dene"
+                        type="number"
+                        value={unitForm.monthlyRent}
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        Ev Sahibi
+                      </span>
+                      <select
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 text-sm outline-none focus:border-[#181816]"
+                        onChange={(e) => setUnitForm({ ...unitForm, ownerId: e.target.value })}
+                        value={unitForm.ownerId}
+                      >
+                        {owners.map((o) => (
+                          <option key={o.ownerId} value={o.ownerId}>
+                            {o.fullName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        Kat
+                      </span>
+                      <input
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
+                        onChange={(e) => setUnitForm({ ...unitForm, floor: e.target.value })}
+                        placeholder="örn. 3"
+                        type="number"
+                        value={unitForm.floor}
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        Oda Sayısı
+                      </span>
+                      <input
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
+                        onChange={(e) => setUnitForm({ ...unitForm, rooms: e.target.value })}
+                        placeholder="örn. 2"
+                        type="number"
+                        value={unitForm.rooms}
+                      />
+                    </label>
+
+                    <label className="block">
+                      <span className="mb-1 block font-mono text-[10px] text-[#68665f] uppercase tracking-[0.1em]">
+                        Alan (m²)
+                      </span>
+                      <input
+                        className="h-10 w-full rounded-[10px] border border-[#d4d1c8] bg-white px-3 font-mono text-sm tabular-nums outline-none focus:border-[#181816]"
+                        onChange={(e) => setUnitForm({ ...unitForm, areaSqm: e.target.value })}
+                        placeholder="örn. 85"
+                        type="number"
+                        value={unitForm.areaSqm}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                    <TactileButton
+                      onClick={() => {
+                        setShowAddUnit(false);
+                        setUnitForm({
+                          buildingName: "",
+                          unitCode: "",
+                          district: "Kadıköy",
+                          floor: "2",
+                          rooms: "2",
+                          areaSqm: "85",
+                          monthlyRent: "34000",
+                          ownerId: owners[0] ? String(owners[0].ownerId) : "1",
+                        });
+                      }}
+                      size="sm"
+                      variant="surface"
+                    >
+                      <XIcon size={14} weight="bold" />
+                      İptal
+                    </TactileButton>
+
+                    <TactileButton onClick={handleCreateUnit} size="sm" variant="accent">
+                      <CheckIcon size={14} weight="bold" />
+                      Daireyi Kaydet
+                    </TactileButton>
+                  </div>
                 </div>
               ) : null}
             </form>
@@ -764,6 +880,12 @@ export default function App() {
                 ) : null}
               </div>
             </div>
+            {/* Mimari Dağılım Diyagramı: Kat × Alan × Oda Sayısı */}
+            <PropertyDiagram
+              apartments={apartments}
+              onSelectUnit={setSelectedUnitId}
+              selectedUnitId={selectedUnit?.apartmentId ?? null}
+            />
           </section>
         ) : null}
 
@@ -1278,6 +1400,23 @@ export default function App() {
           })}
         </div>
       </nav>
+      {showLogin ? (
+        <LoginModal
+          onClose={() => setShowLogin(false)}
+          onSuccess={(user) => {
+            setCurrentUser(user);
+            pushNotices([
+              {
+                id: `${Date.now()}-auth`,
+                triggerName: "PG AUTH",
+                severity: "success",
+                message: `${user.fullName} (${user.role}) olarak giriş yapıldı.`,
+                timestamp: new Date().toLocaleTimeString("tr-TR", { hour12: false }),
+              },
+            ]);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
