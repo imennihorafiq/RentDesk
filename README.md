@@ -1,6 +1,6 @@
 # RentDesk — Kiralık Daire ve Kiracı Yönetim Sistemi
 
-**Veritabanı Lab 2627** dönem projesi kapsamında **PostgreSQL + Express.js + React (Vite + TypeScript + Tailwind v4)** ile geliştirilmiş, mobil uyumlu ve rol tabanlı kiralık daire yönetim uygulaması.
+**Veritabanı Lab 2627** dönem projesi kapsamında **PostgreSQL + Spring Boot + React (Vite + TypeScript + Tailwind v4)** ile geliştirilmiş, mobil uyumlu ve rol tabanlı kiralık daire yönetim uygulaması.
 
 ## Özellikler
 - **Daire Yönetimi:** Tam adres, oda, kat, m², kira ve **Müsait / Dolu / Bakımda** durum geçişi, indeksli ilçe/kira filtreleme ve etkileşimli **Kat × Alan × Oda** mimari diyagramı.
@@ -8,7 +8,7 @@
 - **Ödeme & Uyarı Defteri:** Geciken ödeme işaretleme, canlı `RAISE NOTICE` bildirimi ve `payment_alerts` kalıcı kayıt tablosu.
 - **Kişi Yönetimi:** Ev sahibi (`owners`) ve kiracı (`tenants`) ekleme/silme (`ON DELETE RESTRICT` korumalı).
 - **SQL Lab:** `VIEW`, `UNION / INTERSECT / EXCEPT`, `GROUP BY ... HAVING` ve `RECORD + CURSOR` dahil 3 SQL fonksiyonu.
-- **Kimlik Doğrulama:** `app_users` tablosu üzerinden `bcryptjs` + JWT ile `admin` ve `user` rol tabanlı erişim kontrolü.
+- **Kimlik Doğrulama:** `app_users` tablosu üzerinden Spring Security, bcrypt ve JWT ile `admin` ve `user` rol tabanlı erişim kontrolü.
 
 ## Proje Gereksinimleri Kontrol Listesi (13/13)
 | # | Gereksinim | RentDesk Karşılığı |
@@ -33,7 +33,7 @@ RentDesk/
 ├── database/
 │   ├── schema.sql      # Tablolar, kısıtlar, sequence, index, view, fonksiyonlar, triggerlar
 │   └── seed.sql        # Her tabloda en az 10 örnek kayıt
-├── backend/            # Express + pg REST API (RAISE NOTICE yakalayıcı + JWT auth)
+├── backend/            # Spring Boot REST API (JdbcTemplate, RAISE NOTICE yakalayıcı, JWT)
 └── rentdesk-ui/        # React + Vite + TypeScript + Tailwind v4 arayüzü
 ```
 
@@ -48,13 +48,14 @@ psql -U postgres -d rentdesk -f database/seed.sql
 ```
 
 ### 2. Backend (`backend/`)
+JDK 21 veya üstü gerekir. Maven kurmaya gerek yoktur, `mvnw` ilk çalıştırmada indirir.
 ```bash
 cd backend
-npm install
 copy .env.example .env   # DB_PASSWORD ve JWT_SECRET değerlerini doldurun
-npm run init-users       # app_users şifrelerini bcrypt ile hashler
-npm run dev              # http://localhost:4000
+mvnw.cmd spring-boot:run # http://localhost:4000  (Linux/macOS: ./mvnw spring-boot:run)
 ```
+Demo kullanıcılarının parolaları ilk açılışta otomatik hashlenir. Testler: `mvnw.cmd test`
+(çalışan veritabanı ister, eklediği satırları geri alır).
 
 ### 3. Frontend (`rentdesk-ui/`)
 ```bash
@@ -62,6 +63,9 @@ cd rentdesk-ui
 npm install
 npm run dev              # http://localhost:5173
 ```
+
+### Tek adımda (Windows)
+`backend/.env` hazırsa `start-rentdesk.bat` arayüzü derler ve her şeyi http://localhost:4000 adresinden açar.
 
 ## Demo Hesapları
 | Rol | Kullanıcı Adı | Şifre | Yetki |
