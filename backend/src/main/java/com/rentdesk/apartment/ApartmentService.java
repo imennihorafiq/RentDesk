@@ -31,10 +31,6 @@ class ApartmentService {
         this.db = db;
     }
 
-    /**
-     * Tablo çok küçük olduğundan planlayıcı index yerine tam taramayı seçer. Filtreli aramada
-     * tam tarama yalnızca bu transaction için kapatılır; arayüze gerçek plan bildirilir.
-     */
     @Transactional
     public ApiResponse<List<Apartment>> search(String district, BigDecimal minRent, BigDecimal maxRent) {
         List<String> conditions = new ArrayList<>();
@@ -128,7 +124,6 @@ class ApartmentService {
         if (!STATUSES.contains(status)) {
             throw ApiException.badRequest("Geçersiz daire durumu.");
         }
-        // Aynı anda sözleşme yapılmasın diye daire satırı kilitlenir (LeaseService ile aynı kilit).
         db.list("SELECT 1 FROM apartments WHERE apartment_id = ? FOR UPDATE", (rs, i) -> 1, id);
         Optional<String> activeLease = db.list(
                 "SELECT lease_code FROM leases WHERE apartment_id = ? AND is_active LIMIT 1",

@@ -5,7 +5,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Arayüzde gösterilen bildirim; trigger'ların RAISE NOTICE mesajları da bu biçimde taşınır. */
 public record Notice(String id, String triggerName, String severity, String message, String timestamp) {
 
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -14,7 +13,6 @@ public record Notice(String id, String triggerName, String severity, String mess
         return new Notice(UUID.randomUUID().toString(), triggerName, severity, message, LocalTime.now().format(TIME));
     }
 
-    /** RAISE NOTICE yalnızca metin taşır; hangi trigger'dan geldiği mesajın içeriğinden anlaşılır. */
     static Notice fromPostgres(String text) {
         String lower = text.toLowerCase(Locale.ROOT);
         String source = "POSTGRESQL NOTICE";

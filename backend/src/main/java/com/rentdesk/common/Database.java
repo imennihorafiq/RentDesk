@@ -18,21 +18,15 @@ import org.springframework.jdbc.core.SqlTypeValue;
 import org.springframework.jdbc.core.StatementCreatorUtils;
 import org.springframework.stereotype.Component;
 
-/**
- * JdbcTemplate üzerine ince bir katman. JdbcTemplate, PostgreSQL'in RAISE NOTICE
- * mesajlarını atar; burada sorgu sonucuyla birlikte toplanırlar.
- */
 @Component
 public class Database {
 
-    /** Sorgu sonucu ve sorgu sırasında trigger/fonksiyonların ürettiği bildirimler. */
     public record Result<T>(List<T> rows, List<Notice> notices) {
 
         public Optional<T> first() {
             return rows.stream().findFirst();
         }
 
-        /** Trigger bildirimlerinin sonuna uygulamanın kendi bildirimini ekler. */
         public List<Notice> noticesPlus(Notice extra) {
             List<Notice> all = new ArrayList<>(notices);
             all.add(extra);
@@ -69,7 +63,6 @@ public class Database {
         return jdbc.update(sql, params);
     }
 
-    /** DELETE ... RETURNING çalıştırır; ON DELETE RESTRICT ihlalini anlaşılır bir mesaja çevirir. */
     public <T> Result<T> delete(String sql, RowMapper<T> mapper, long id, String restrictMessage) {
         try {
             return run(sql, mapper, id);

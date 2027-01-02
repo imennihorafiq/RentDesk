@@ -24,10 +24,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Gerçek PostgreSQL'e karşı çalışır (.env ayarları, schema.sql + seed.sql yüklü olmalı).
- * Her test kendi verisini ekler ve sonunda geri alınır.
- */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional

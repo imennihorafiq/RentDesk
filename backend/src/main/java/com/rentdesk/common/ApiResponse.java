@@ -3,7 +3,6 @@ package com.rentdesk.common;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
-/** Arayüzün beklediği ortak yanıt zarfı (rentdesk-ui/src/types/rentdesk.ts). */
 public record ApiResponse<T>(T data, List<Notice> notices, @JsonInclude(JsonInclude.Include.NON_NULL) Meta meta) {
 
     public record Meta(String sqlRef, @JsonInclude(JsonInclude.Include.NON_NULL) String scanMode) {

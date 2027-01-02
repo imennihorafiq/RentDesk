@@ -33,7 +33,6 @@ class PaymentController {
         this.db = db;
     }
 
-    /** OVERDUE'ya geçişte uyarı kaydını trg_payment_overdue_alert trigger'ı yazar. */
     @PatchMapping("/payments/{id}")
     ApiResponse<Payment> updateStatus(@PathVariable long id, @RequestBody StatusRequest request) {
         String status = request.status() == null ? "" : request.status().toUpperCase(Locale.ROOT);

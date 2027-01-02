@@ -2,7 +2,6 @@ spring:
   application:
     name: rentdesk-backend
   config:
-    # backend/.env (varsa) okunur; gerçek ortam değişkenleri önceliklidir.
     import: "optional:file:./.env[.properties][encoding=utf-8]"
   datasource:
     url: "jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:rentdesk}"
@@ -12,7 +11,6 @@ spring:
       connection-timeout: 5000
   web:
     resources:
-      # npm run build çıktısı: arayüz ve API aynı adresten sunulur.
       static-locations: "file:../rentdesk-ui/dist/"
 
 server:

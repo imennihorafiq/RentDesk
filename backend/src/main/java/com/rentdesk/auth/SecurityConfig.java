@@ -51,7 +51,6 @@ class SecurityConfig {
         this.json = json;
     }
 
-    /** Okuma her iki role, yazma yalnızca admin rolüne açıktır. */
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         AuthenticationEntryPoint unauthorized = (request, response, e) -> writeError(response, HttpStatus.UNAUTHORIZED,
@@ -62,7 +61,6 @@ class SecurityConfig {
                 "Yetkisiz işlem: Bu işlem için admin rolü gereklidir.");
 
         return http
-                // Oturum çerezi yok, token Authorization başlığında: CSRF koruması gerekmez.
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -96,7 +94,6 @@ class SecurityConfig {
             key = new byte[32];
             new SecureRandom().nextBytes(key);
         } else {
-            // HS256 en az 256 bit ister; özet almak kısa parolaların da çalışmasını sağlar.
             key = MessageDigest.getInstance("SHA-256").digest(secret.getBytes(StandardCharsets.UTF_8));
         }
         return new SecretKeySpec(key, "HmacSHA256");

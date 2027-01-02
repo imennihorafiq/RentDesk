@@ -15,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** SQL Lab ekranı: view, küme operatörleri, HAVING ve PL/pgSQL fonksiyonları. */
 @RestController
 @RequestMapping("/api")
 class ReportController {
@@ -126,7 +125,6 @@ class ReportController {
 
     @GetMapping("/functions/tenant-score/{tenantId}")
     ApiResponse<TenantScore> tenantScore(@PathVariable int tenantId) {
-        // Fonksiyon olmayan kiracıda RAISE EXCEPTION ile durur; 404 dönebilmek için önce bakılır.
         if (db.list("SELECT 1 FROM tenants WHERE tenant_id = ?", (rs, i) -> 1, tenantId).isEmpty()) {
             throw ApiException.notFound("Kiracı bulunamadı.");
         }

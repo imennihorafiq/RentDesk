@@ -10,10 +10,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-/**
- * seed.sql kullanıcıları PENDING_HASH ile ekler; ilk açılışta demo parolaları bcrypt ile yazılır.
- * Web sunucusu istek kabul etmeden önce çalışır; yoksa ilk saniyelerde giriş reddedilir.
- */
 @Component
 class DemoPasswordInitializer implements SmartInitializingSingleton {
 

@@ -19,7 +19,6 @@ class LeaseService {
         this.db = db;
     }
 
-    /** Daire satırı kilitlenir; aynı anda gelen iki istek aynı daireyi kiralayamaz. */
     @Transactional
     public ApiResponse<Lease> create(LeaseController.CreateRequest r) {
         Unit unit = db.list("SELECT unit_code, status FROM apartments WHERE apartment_id = ? FOR UPDATE",
@@ -30,7 +29,6 @@ class LeaseService {
             throw ApiException.conflict(unit.code() + " dairesi zaten dolu.");
         }
 
-        // lease_code'u sequence üretir; daire durumunu ve ilk ödemeyi trigger yazar.
         Result<Lease> result = db.run("""
                         INSERT INTO leases (apartment_id, tenant_id, start_date, end_date, monthly_rent, deposit_amount)
                         VALUES (?, ?, ?, ?, ?, ?)

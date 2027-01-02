@@ -38,7 +38,6 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
     </dependency>
-    <!-- Derleme kapsamında: RAISE NOTICE ve kısıt ayrıntıları sürücünün kendi sınıflarından okunur. -->
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>

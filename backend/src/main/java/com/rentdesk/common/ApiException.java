@@ -2,7 +2,6 @@ package com.rentdesk.common;
 
 import org.springframework.http.HttpStatus;
 
-/** Mesajı doğrudan kullanıcıya gösterilen, beklenen hata. */
 public class ApiException extends RuntimeException {
 
     private final HttpStatus status;

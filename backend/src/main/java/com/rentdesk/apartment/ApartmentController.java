@@ -25,7 +25,6 @@ class ApartmentController {
 
     private static final String REQUIRED = "Daire bilgilerinin tamamı zorunludur.";
 
-    /** Aralık kuralları bilerek burada tekrarlanmaz: onları veritabanındaki CHECK kısıtları denetler. */
     record CreateRequest(@NotNull(message = REQUIRED) Long ownerId, @NotBlank(message = REQUIRED) String buildingName,
                          @NotBlank(message = REQUIRED) String unitCode, @NotBlank(message = REQUIRED) String district,
                          String fullAddress, @NotNull(message = REQUIRED) Integer floor,
